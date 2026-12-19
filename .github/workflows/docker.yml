@@ -22,6 +22,7 @@ jobs:
           black --check --diff app.py
       - run: python -m unittest -v test_app.py test_diagnostics.py test_auth.py test_nintendo.py test_nintendo_routes.py test_oidc.py test_catalog.py test_blocked_alerts.py test_notification_center.py test_security.py test_adguard_group.py
       - run: python test_http.py
+      - run: python test_passkeys.py
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -39,6 +40,7 @@ jobs:
           node --check assets/identity.js
           node --check assets/appearance-catalog.js
           node --check assets/authentik.js
+          node --check assets/passkeys.js
           node --check assets/blocked-notifications.js
           node --check assets/notification-center.js
           node --check assets/notifications.js
