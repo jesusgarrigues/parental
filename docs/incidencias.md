@@ -21,6 +21,14 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 ## Fichas detalladas
 
+### 2026-12-19 · Detección automática del dispositivo con un nombre DNS único (#134)
+
+- **Síntoma:** había que marcar a mano «Es este dispositivo» en cada aparato (#132).
+- **Causa:** la web no puede leer la IP local del móvil y el servidor solo ve la IP pública de casa por el proxy.
+- **Solución:** nombre aleatorio de un solo uso (`<hex>.id.<dominio>`); el navegador lo resuelve por DNS y el servidor busca en el registro de consultas de AdGuard qué cliente lo pidió (`device_probe` / `device_resolve` en `app.py`). Solo se acepta con un único cliente visible para el usuario. La CSP permite `connect-src https://*.id.<dominio>` únicamente cuando hay dominio. `test_device.py` cubre acierto, ausencia, ambigüedad, nombres parecidos, ámbito del usuario y caducidad.
+- **Despliegue:** reconstruir la imagen. No hace falta crear registros DNS: AdGuard registra la consulta aunque el nombre no exista.
+- **Lecciones / pendiente:** no funciona con datos móviles, DNS cifrado ni Private Relay; ahí sigue el botón manual. Se reintenta cada 6 horas mientras no haya dispositivo marcado.
+
 ### 2026-12-19 · El cliente del dispositivo actual sale el primero (#132)
 
 - **Síntoma:** al abrir Parental desde un móvil o tablet de la familia había que buscar su cliente entre todos.
@@ -65,6 +73,7 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 | Fecha | Issue | Área | Incidencia |
 |---|---|---|---|
+| 2026-12-19 | [#134](https://github.com/jesusgarrigues/parental/issues/134) | Interfaz | Detección automática del dispositivo con un nombre DNS único |
 | 2026-12-19 | [#132](https://github.com/jesusgarrigues/parental/issues/132) | Interfaz | El cliente del dispositivo actual sale el primero |
 | 2026-12-19 | [#127](https://github.com/jesusgarrigues/parental/issues/127) | Acceso | Face ID / huella para abrir Parental en dispositivos vinculados |
 | 2026-12-19 | [#126](https://github.com/jesusgarrigues/parental/issues/126) | Nintendo | pynintendoparental 2.7.2 por el paso de Nintendo a la API v3 |

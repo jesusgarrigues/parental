@@ -89,6 +89,11 @@ try:
     phone.call('auth/setup', {'token': initial, 'username': 'admin', 'password': password})
     with urllib.request.urlopen(ORIGIN + '/assets/passkeys.js', timeout=5) as asset:  # sin sesión: el navegador debe poder cargarlo
         assert asset.status == 200 and b'ParentalPasskeys' in asset.read()
+    request = urllib.request.Request(ORIGIN + '/', headers={'Host': 'parental.garpei.com'})  # el navegador puede consultar el nombre de detección
+    with urllib.request.urlopen(request, timeout=5) as page:
+        assert "connect-src 'self' https://*.id.garpei.com" in page.headers['Content-Security-Policy']
+    with urllib.request.urlopen(ORIGIN + '/', timeout=5) as page:  # sin dominio (IP o localhost) no se amplía la política
+        assert "connect-src 'self';" in page.headers['Content-Security-Policy']
     me = phone.call('me')
     assert not me.get('locked') and me['user']['passkey_count'] == 0
 

@@ -3,7 +3,7 @@ from collections import deque
 import base64, copy, hashlib, hmac, ipaddress, json, os, sqlite3, threading, time, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from http.cookies import CookieError, SimpleCookie
 import auth
@@ -14,6 +14,7 @@ import passkeys
 import blocked_alerts
 import notification_center
 import adguard_group
+import secrets
 import sys
 import uuid
 import security
@@ -1244,13 +1245,87 @@ def push_worker():
         time.sleep(5)
 
 
+DEVICE_PROBES = {}  # id de usuario -> (nombre DNS único, caducidad)
+
+
+def probe_domain(host):
+    """Dominio bajo el que se piden los nombres únicos de detección (p. ej. id.garpei.com); vacío si no hay dominio."""
+    explicit = os.environ.get('DEVICE_PROBE_DOMAIN', '').strip().lower().strip('.')
+    if explicit:
+        return explicit
+    parts = host.split(':')[0].lower().split('.')
+    if len(parts) < 2 or parts[-1].isdigit() or parts[-1] == 'localhost':
+        return ''
+    return 'id.' + '.'.join(parts[-2:])
+
+
+def device_probe(user, domain):
+    """Nombre aleatorio de un solo uso: el navegador lo consulta por DNS y AdGuard registra qué cliente lo pidió."""
+    if not domain:
+        return {'name': None}
+    name = secrets.token_hex(8) + '.' + domain
+    now = time.time()
+    with LOCK:
+        for key in [k for k, v in DEVICE_PROBES.items() if v[1] < now]:
+            del DEVICE_PROBES[key]
+        DEVICE_PROBES[user['id']] = (name, now + 120)
+    return {'name': name}
+
+
+def device_resolve(user):
+    """Busca en el registro de AdGuard quién consultó el nombre único y devuelve su cliente (solo si es uno y es visible)."""
+    with LOCK:
+        entry = DEVICE_PROBES.get(user['id'])
+    if not entry or entry[1] < time.time():
+        return {'client': None, 'expired': True}
+    name = entry[0]
+    found = set()
+    try:
+        nodes = ADGUARDS.nodes()
+        origin = api('clients', config=nodes[0])['clients']
+    except Exception:
+        return {'client': None}
+    for node in nodes:
+        try:
+            clients = origin if node['id'] == 'origin' else api('clients', config=node)['clients']
+            data = api('querylog?limit=20&response_status=all&search=' + quote(name), config=node)['data']
+        except Exception:
+            continue
+        names = {c['name'] for c in clients}
+        for q in data:
+            if (q.get('question') or {}).get('name', '').rstrip('.').lower() != name:
+                continue
+            local = client_identity(q, clients)
+            if local not in names:
+                continue
+            if node['id'] == 'origin':
+                found.add(local)
+            else:
+                logical = ADGUARDS.logical_name(next(c for c in clients if c['name'] == local), origin)
+                if logical:
+                    found.add(logical)
+    visible = {c for c in found if user['role'] == 'admin' or c in user['clients']}
+    if len(visible) != 1:
+        return {'client': None}
+    with LOCK:
+        DEVICE_PROBES.pop(user['id'], None)
+    return {'client': visible.pop()}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def end_headers(self):
         # Every response, including redirects and errors, refuses framing and foreign scripts.
-        self.send_header('Content-Security-Policy', CSP)
+        policy = CSP
+        try:  # el navegador debe poder pedir el nombre único de detección de dispositivo (solo DNS, sin enviar datos)
+            domain = probe_domain(self.rp()[0])
+            if domain:
+                policy = CSP.replace("connect-src 'self'", "connect-src 'self' https://*." + domain, 1)
+        except Exception:
+            pass
+        self.send_header('Content-Security-Policy', policy)
         self.send_header('X-Frame-Options', 'DENY')
         super().end_headers()
 
@@ -1524,6 +1599,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(
                     200, passkeys.unlock_verify(user, self.cookie_token(), body.get('credential'), *self.rp())
                 )
+            if self.path == '/api/me/device/probe':
+                return self.respond(200, device_probe(user, probe_domain(self.rp()[0])))
+            if self.path == '/api/me/device/resolve':
+                return self.respond(200, device_resolve(user))
             if self.path == '/api/me/passkeys/options':
                 return self.respond(200, passkeys.register_options(user, *self.rp()))
             if self.path == '/api/me/passkeys/register':
