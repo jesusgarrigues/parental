@@ -10,6 +10,7 @@ import auth
 import re
 import nintendo
 import oidc
+import passkeys
 import blocked_alerts
 import notification_center
 import adguard_group
@@ -1252,10 +1253,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Frame-Options', 'DENY')
         super().end_headers()
 
-    def respond(self, status, data, mime='application/json'):
+    def respond(self, status, data, mime='application/json', cookies=()):
         content = json.dumps(data, ensure_ascii=False).encode() if mime == 'application/json' else data
         try:
             self.send_response(status)
+            for c in cookies:
+                self.send_header('Set-Cookie', c)
             self.send_header(
                 'Content-Type',
                 mime
@@ -1304,7 +1307,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Set-Cookie', oidc.COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0')
         if token:
             self.send_header(
-                'Set-Cookie', 'session=' + token + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200'
+                'Set-Cookie',
+                'session=' + token + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + str(auth.SESSION_TTL),
             )
         self.end_headers()
 
@@ -1321,11 +1325,21 @@ class Handler(BaseHTTPRequestHandler):
     def user(self):
         return auth.session(self.cookie_token())
 
+    def rp(self):
+        host = (self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or '').split(',')[0].strip()
+        proto = 'https' if self.headers.get('X-Forwarded-Proto', '').lower() == 'https' else 'http'
+        return host.rsplit(':', 1)[0] if not host.startswith('[') else host, proto + '://' + host
+
+    def session_cookie(self, token):
+        secure = '; Secure' if self.headers.get('X-Forwarded-Proto', '').lower() == 'https' else ''
+        return 'session=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + str(auth.SESSION_TTL) + secure
+
     def session_response(self, token, csrf, user):
         self.send_response(200)
         secure = '; Secure' if self.headers.get('X-Forwarded-Proto', '').lower() == 'https' else ''
         self.send_header(
-            'Set-Cookie', 'session=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200' + secure
+            'Set-Cookie',
+            'session=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + str(auth.SESSION_TTL) + secure,
         )
         self.send_header('Content-Type', 'application/json')
         self.send_header('Cache-Control', 'no-store')
@@ -1395,7 +1409,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(401, {'error': 'Inicia sesión para continuar'})
         try:
             if self.path == '/api/me':
-                return self.respond(200, {'user': user, 'csrf': user['csrf']})
+                cookies = [self.session_cookie(self.cookie_token())]
+                if user.get('locked'):  # Face ID registrado y sesión bloqueada: no se revela nada más
+                    return self.respond(
+                        200,
+                        {'locked': True, 'user': {'username': user['username']}, 'csrf': user['csrf']},
+                        cookies=cookies,
+                    )
+                return self.respond(200, {'user': user, 'csrf': user['csrf']}, cookies=cookies)
+            if user.get('locked'):
+                return self.respond(423, {'error': 'Desbloquea con Face ID', 'locked': True})
+            if self.path == '/api/me/passkeys':
+                return self.respond(200, passkeys.list_for(user))
             if asset_path == '/api/me/alerts':
                 query = parse_qs(urlsplit(self.path).query)
                 return self.respond(200, ALERTS.snapshot(user, query.get('device', [None])[0]))
@@ -1486,6 +1511,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(401, {'error': 'Inicia sesión para continuar'})
             if not hmac.compare_digest(self.headers.get('X-CSRF-Token', ''), user['csrf']):
                 raise auth.Forbidden('Sesión inválida. Vuelve a entrar')
+            if user.get('locked') and self.path not in (
+                '/api/auth/passkey/options',
+                '/api/auth/passkey/verify',
+                '/api/auth/logout',
+            ):
+                return self.respond(423, {'error': 'Desbloquea con Face ID', 'locked': True})
+            if self.path == '/api/auth/passkey/options':
+                return self.respond(200, passkeys.unlock_options(user, *self.rp()))
+            if self.path == '/api/auth/passkey/verify':
+                return self.respond(
+                    200, passkeys.unlock_verify(user, self.cookie_token(), body.get('credential'), *self.rp())
+                )
+            if self.path == '/api/me/passkeys/options':
+                return self.respond(
+                    200, passkeys.register_options(user, body.get('password'), self.client_address[0], *self.rp())
+                )
+            if self.path == '/api/me/passkeys/register':
+                return self.respond(
+                    200, passkeys.register_verify(user, body.get('credential'), body.get('label'), *self.rp())
+                )
+            if self.path == '/api/me/passkeys/delete':
+                return self.respond(
+                    200, passkeys.remove(user, body.get('id'), body.get('password'), self.client_address[0])
+                )
             if self.path == '/api/me/alerts/device':
                 return self.respond(200, ALERTS.register(user, body))
             if self.path == '/api/me/alerts/disconnect':

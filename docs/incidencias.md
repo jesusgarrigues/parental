@@ -21,6 +21,30 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 ## Fichas detalladas
 
+### 2026-12-19 · Face ID / huella para abrir Parental en dispositivos vinculados (#127)
+
+- **Síntoma:** con la sesión larga (#125), quien coja un móvil desbloqueado entra en Parental sin ninguna barrera.
+- **Causa:** la identidad del dispositivo era solo una cookie de sesión; nada verificaba a la persona.
+- **Solución:** passkeys WebAuthn con verificación de usuario obligatoria (`passkeys.py`, `assets/passkeys.js`, tabla `passkeys`, `webauthn==3.1.0`). Con una passkey registrada la sesión se bloquea a los 5 minutos sin uso y al reabrir la app. El candado lo impone el servidor (HTTP 423 salvo desbloquear o cerrar sesión). Registrar o quitar una passkey exige la contraseña. `test_passkeys.py` usa un autenticador simulado: rechaza aserciones sin verificación de usuario, con otro origen o repetidas.
+- **Despliegue:** reconstruir la imagen. Cada adulto activa Face ID en Mi perfil desde su móvil. Si el proxy no reenvía el Host original, definir `PASSKEY_ORIGIN`.
+- **Lecciones / pendiente:** la contraseña sigue abriendo siempre; si un niño la conociera, el candado no sirve. Falta probar en iPhone real con la PWA instalada.
+
+### 2026-12-19 · Pynintendoparental 2.7.2 por el paso de Nintendo a la API v3 (#126)
+
+- **Síntoma:** ninguno todavía; la versión 2.7.1 fallaría cuando Nintendo retire la API v2.
+- **Causa:** Nintendo movió a `v3` la lista de consolas, la consola y los ajustes parentales, y esa versión ya no trae `parentalControlSettingState` ni `alarmSetting`.
+- **Solución:** `requirements.txt` pasa a `pynintendoparental==2.7.2`. `nintendo.py` ya leía esos campos de forma tolerante. Pasan los tests.
+- **Despliegue:** reconstruir la imagen; no hace falta reconectar la cuenta Nintendo.
+- **Lecciones / pendiente:** vigilar las versiones del grupo `nintendo` y comprobar tras desplegar que se leen las consolas.
+
+### 2026-12-19 · El acceso caducaba a las 12 horas (#125)
+
+- **Síntoma:** había que volver a entrar casi cada día, con contraseña o Authentik, que es lento.
+- **Causa:** sesión y cookie de 43200 s fijos, sin renovación.
+- **Solución:** 90 días con renovación al usar la app (`auth.SESSION_TTL`).
+- **Despliegue:** reconstruir la imagen. Las sesiones abiertas se cierran una vez al reiniciar el contenedor.
+- **Lecciones / pendiente:** una sesión larga exige un segundo factor local (#127).
+
 ### 2026-11-28 · Nintendo rechaza las consultas con «update_required» (#123)
 
 - **Síntoma:** la integración con Nintendo deja de leer las consolas y de conceder tiempo. En el registro solo aparece `Error interno de sincronización … GroupError en app.py:558 reconcile`, sin mencionar a Nintendo.
@@ -33,6 +57,9 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 | Fecha | Issue | Área | Incidencia |
 |---|---|---|---|
+| 2026-12-19 | [#127](https://github.com/jesusgarrigues/parental/issues/127) | Acceso | Face ID / huella para abrir Parental en dispositivos vinculados |
+| 2026-12-19 | [#126](https://github.com/jesusgarrigues/parental/issues/126) | Nintendo | pynintendoparental 2.7.2 por el paso de Nintendo a la API v3 |
+| 2026-12-19 | [#125](https://github.com/jesusgarrigues/parental/issues/125) | Acceso | El acceso caducaba a las 12 horas |
 | 2026-11-28 | [#123](https://github.com/jesusgarrigues/parental/issues/123) | Nintendo | Nintendo rechaza las consultas con «update_required» por la versión de app de pynintendoparental 2.6.3 |
 | 2026-11-03 | [#119](https://github.com/jesusgarrigues/parental/issues/119) | AdGuard | Un cliente creado en AdGuard que aún no está en la réplica impide guardar o conceder tiempo |
 | 2026-11-03 | [#118](https://github.com/jesusgarrigues/parental/issues/118) | AdGuard | Los fallos de AdGuard llegan como «respuesta JSON no válida (HTTP 502)» detrás de Cloudflare |

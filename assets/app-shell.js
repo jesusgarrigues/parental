@@ -126,6 +126,7 @@
     const picker=window.ParentalIdentity.picker(account.avatar,()=>{callbacks.avatarDraft();status.textContent='Cara seleccionada. Guarda para conservarla.';});details.append(picker.element);
     const save=action(details,'Guardar cara',async()=>{const chosen=picker.getValue();save.disabled=true;const choices=[...picker.element.querySelectorAll('button,input,select')];for(const choice of choices)choice.disabled=true;try{await callbacks.saveAvatar(chosen,profile);const next=window.ParentalIdentity.avatar({...account,avatar:chosen},'account-avatar');profileIdentity.replaceChild(next,profileIdentity.firstChild);status.textContent='Cara guardada.';}catch(error){status.textContent='No se pudo guardar: '+error.message;}finally{save.disabled=false;for(const choice of choices)choice.disabled=false;}},'primary');details.append(status);profile.append(details);
     window.ParentalAuthentik.profile(profile,account,{request:callbacks.request,beforeRedirect:callbacks.identityLeave});
+    window.ParentalPasskeys?.profile(profile,account,{request:callbacks.request});
     action(profile, 'Cerrar sesión', callbacks.signout, 'ghost');
     if (account.role === 'admin') {
       const manage = group('Administración');
