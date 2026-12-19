@@ -65,10 +65,9 @@ def _ids(user):
     return [row['credential_id'] for row in auth.DB.execute('SELECT credential_id FROM passkeys WHERE user_id=?', (user['id'],))]
 
 
-def register_options(user, password, ip, rp_id, origin):
+def register_options(user, rp_id, origin):
     if user.get('locked'):
         raise auth.Forbidden('Desbloquea la sesión primero')
-    auth.reauthenticate(user, password if isinstance(password, str) else '', ip)
     rp_id, _ = _rp(rp_id, origin)
     if len(_ids(user)) >= MAX_PER_USER:
         raise ValueError('Has alcanzado el máximo de dispositivos con Face ID')

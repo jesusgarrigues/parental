@@ -1526,7 +1526,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if self.path == '/api/me/passkeys/options':
                 return self.respond(
-                    200, passkeys.register_options(user, body.get('password'), self.client_address[0], *self.rp())
+                    200, passkeys.register_options(user, *self.rp())
                 )
             if self.path == '/api/me/passkeys/register':
                 return self.respond(
