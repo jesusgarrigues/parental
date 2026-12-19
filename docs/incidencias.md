@@ -27,7 +27,7 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 - **Causa:** la web no puede leer la IP local del móvil y el servidor solo ve la IP pública de casa por el proxy.
 - **Solución:** nombre aleatorio de un solo uso (`<hex>.id.<dominio>`); el navegador lo resuelve por DNS y el servidor busca en el registro de consultas de AdGuard qué cliente lo pidió (`device_probe` / `device_resolve` en `app.py`). Solo se acepta con un único cliente visible para el usuario. La CSP permite `connect-src https://*.id.<dominio>` únicamente cuando hay dominio. `test_device.py` cubre acierto, ausencia, ambigüedad, nombres parecidos, ámbito del usuario y caducidad.
 - **Despliegue:** reconstruir la imagen. No hace falta crear registros DNS: AdGuard registra la consulta aunque el nombre no exista.
-- **Lecciones / pendiente:** no funciona con datos móviles, DNS cifrado ni Private Relay; ahí sigue el botón manual. Se reintenta cada 6 horas mientras no haya dispositivo marcado.
+- **Lecciones / pendiente:** no funciona con datos móviles, DNS cifrado ni Private Relay (se quitó el botón manual a petición de Jesús, 19/12: solo queda la marca «📍 Este dispositivo» y la primera posición, sin botones). Se reintenta cada 6 horas mientras no haya dispositivo marcado.
 
 ### 2026-12-19 · El cliente del dispositivo actual sale el primero (#132)
 
