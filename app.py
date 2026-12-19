@@ -1525,9 +1525,7 @@ class Handler(BaseHTTPRequestHandler):
                     200, passkeys.unlock_verify(user, self.cookie_token(), body.get('credential'), *self.rp())
                 )
             if self.path == '/api/me/passkeys/options':
-                return self.respond(
-                    200, passkeys.register_options(user, *self.rp())
-                )
+                return self.respond(200, passkeys.register_options(user, *self.rp()))
             if self.path == '/api/me/passkeys/register':
                 return self.respond(
                     200, passkeys.register_verify(user, body.get('credential'), body.get('label'), *self.rp())
