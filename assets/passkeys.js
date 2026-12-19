@@ -43,7 +43,7 @@
     const render=async()=>{
       panel.replaceChildren(make('h4','Face ID y huella'));
       let list=[];
-      try{list=(await options.request('me/passkeys')).passkeys;}catch(error){panel.append(make('p','No se pudo leer: '+error.message));return;}
+      try{list=(await options.request('me/passkeys')).passkeys||[];}catch(error){panel.append(make('p','No se pudo leer: '+error.message));return;}
       panel.append(make('p',list.length?'Parental se bloquea tras 5 minutos sin usarlo y solo se abre con tu cara o tu huella en un dispositivo registrado.':'Protege Parental con la cara o la huella: aunque otra persona coja el móvil desbloqueado, no podrá entrar.'));
       for(const item of list){
         const row=make('div','','identity-actions');row.append(make('span',item.label));
