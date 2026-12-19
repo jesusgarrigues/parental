@@ -21,6 +21,14 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 ## Fichas detalladas
 
+### 2026-12-19 · El cliente del dispositivo actual sale el primero (#132)
+
+- **Síntoma:** al abrir Parental desde un móvil o tablet de la familia había que buscar su cliente entre todos.
+- **Causa:** la lista de clientes tiene un orden fijo y la app no sabe desde qué dispositivo se abre: la petición llega por el proxy y no se ve la IP local.
+- **Solución:** botón «Es este dispositivo» en cada tarjeta; se guarda en `localStorage` del navegador (`parental-this-device:v1`) y ese cliente se ordena el primero, con borde naranja y opción de quitarlo.
+- **Despliegue:** reconstruir la imagen. Cada persona marca su dispositivo una vez en cada navegador.
+- **Lecciones / pendiente:** la detección automática no es fiable detrás del proxy. Si borra los datos del navegador, hay que volver a marcarlo.
+
 ### 2026-12-19 · Face ID / huella para abrir Parental en dispositivos vinculados (#127)
 
 - **Síntoma:** con la sesión larga (#125), quien coja un móvil desbloqueado entra en Parental sin ninguna barrera.
@@ -57,6 +65,7 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 | Fecha | Issue | Área | Incidencia |
 |---|---|---|---|
+| 2026-12-19 | [#132](https://github.com/jesusgarrigues/parental/issues/132) | Interfaz | El cliente del dispositivo actual sale el primero |
 | 2026-12-19 | [#127](https://github.com/jesusgarrigues/parental/issues/127) | Acceso | Face ID / huella para abrir Parental en dispositivos vinculados |
 | 2026-12-19 | [#126](https://github.com/jesusgarrigues/parental/issues/126) | Nintendo | pynintendoparental 2.7.2 por el paso de Nintendo a la API v3 |
 | 2026-12-19 | [#125](https://github.com/jesusgarrigues/parental/issues/125) | Acceso | El acceso caducaba a las 12 horas |
