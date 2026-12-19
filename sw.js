@@ -1,10 +1,10 @@
 // Only allowlisted public assets are cached. Accounts, API responses and HTML are never cached.
-const CACHE = 'parental-static-v7';
+const CACHE = 'parental-static-v8';
 importScripts('/assets/notification-targets.js','/assets/appearance-catalog.js');
 const PUBLIC = new Set([
   '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.png', '/icon.svg',
   '/assets/app.css', '/assets/parental.css', '/assets/app-shell.js', '/assets/client-settings.js', '/assets/fonts/InterVariable.woff2',
-  '/assets/appearance-catalog.js', '/assets/authentik.js', '/assets/identity.js', '/assets/notifications.js', '/assets/service-logos.js',
+  '/assets/appearance-catalog.js', '/assets/authentik.js', '/assets/passkeys.js', '/assets/identity.js', '/assets/notifications.js', '/assets/service-logos.js',
   '/assets/notification-targets.js', '/assets/app-badges.js', '/assets/blocked-notifications.js',
   '/assets/notification-center.js',
   ...ParentalCatalog.avatars.map(item=>'/assets/avatars/'+item.id+'.svg'),

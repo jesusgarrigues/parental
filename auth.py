@@ -31,7 +31,9 @@ def init(folder):
     session_columns={row['name'] for row in DB.execute('PRAGMA table_info(sessions)')}
     for name in ('auth_provider','auth_issuer','auth_subject'):
         if name not in session_columns: DB.execute('ALTER TABLE sessions ADD COLUMN '+name+" TEXT NOT NULL DEFAULT ''")
-    DB.executescript('''CREATE TABLE IF NOT EXISTS external_identities(user_id INTEGER PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, label TEXT NOT NULL, linked REAL NOT NULL, UNIQUE(issuer,subject));
+    if 'unlocked' not in session_columns: DB.execute('ALTER TABLE sessions ADD COLUMN unlocked REAL NOT NULL DEFAULT 0')
+    DB.executescript('''CREATE TABLE IF NOT EXISTS passkeys(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, credential_id TEXT NOT NULL UNIQUE, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL, label TEXT NOT NULL, created REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS external_identities(user_id INTEGER PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, label TEXT NOT NULL, linked REAL NOT NULL, UNIQUE(issuer,subject));
     CREATE TABLE IF NOT EXISTS signups(user_id INTEGER PRIMARY KEY, created REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS oidc_flows(state TEXT PRIMARY KEY, binding TEXT NOT NULL, kind TEXT NOT NULL, user_id INTEGER, session_hash TEXT, nonce TEXT NOT NULL, verifier TEXT NOT NULL, revision TEXT NOT NULL, expires REAL NOT NULL, target TEXT NOT NULL, identity TEXT NOT NULL DEFAULT '{}');''')
     DB.commit()
@@ -119,7 +121,7 @@ def reject_signup(actor,body):
     if type(uid) is not int: raise ValueError('Alta inválida')
     with LOCK:
         if not DB.execute('SELECT 1 FROM signups WHERE user_id=?',(uid,)).fetchone(): raise ValueError('Esta alta ya no está pendiente')
-        for table in ('signups','external_identities','sessions','oidc_flows'): DB.execute('DELETE FROM '+table+' WHERE user_id=?',(uid,))
+        for table in ('signups','external_identities','sessions','oidc_flows','passkeys'): DB.execute('DELETE FROM '+table+' WHERE user_id=?',(uid,))
         DB.execute('DELETE FROM users WHERE id=? AND active=0',(uid,));DB.commit()
         audit(actor,'signup_rejected',{'id':uid})
     return {'ok':True}
@@ -154,13 +156,17 @@ def login(username,password,ip):
         return issue_session(row)
 
 
+UNLOCK_IDLE=300  # con Face ID registrado, la sesión se bloquea tras 5 minutos sin uso
+SESSION_TTL=90*86400  # dispositivo ya vinculado: 90 días, renovables con el uso
+
+
 def issue_session(row,provider='',issuer='',subject=''):
     """Only called after local password or fully verified OIDC authentication."""
     with LOCK:
         current=DB.execute('SELECT * FROM users WHERE id=? AND active=1',(row['id'],)).fetchone()
         if not current: raise Forbidden('La cuenta está desactivada')
         token=secrets.token_urlsafe(32);csrf=secrets.token_urlsafe(24)
-        DB.execute('INSERT INTO sessions(token,user_id,csrf,expires,auth_provider,auth_issuer,auth_subject) VALUES(?,?,?,?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),current['id'],csrf,time.time()+43200,provider,issuer,subject));DB.commit()
+        DB.execute('INSERT INTO sessions(token,user_id,csrf,expires,auth_provider,auth_issuer,auth_subject,unlocked) VALUES(?,?,?,?,?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),current['id'],csrf,time.time()+SESSION_TTL,provider,issuer,subject,time.time()+UNLOCK_IDLE));DB.commit()
         audit(public(current),'login',{'provider':provider or 'local'})
         return token,csrf,public(current)
 
@@ -174,9 +180,22 @@ def reauthenticate(actor,password,ip):
 
 def session(token):
     with LOCK:
-        row=DB.execute('SELECT u.*,s.csrf FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token=? AND s.expires>? AND u.active=1',(hashlib.sha256(token.encode()).hexdigest(),time.time())).fetchone()
+        digest=hashlib.sha256(token.encode()).hexdigest()
+        row=DB.execute('SELECT u.*,s.csrf,s.unlocked,(SELECT count(*) FROM passkeys p WHERE p.user_id=u.id) AS passkey_count FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token=? AND s.expires>? AND u.active=1',(digest,time.time())).fetchone()
         if not row: return None
-        result=public(row);return result
+        now=time.time()  # sesión deslizante: cada uso (máx. 1 vez/día) la renueva
+        DB.execute('UPDATE sessions SET expires=? WHERE token=? AND expires<?',(now+SESSION_TTL,digest,now+SESSION_TTL-86400))
+        result=public(row)
+        unlocked=result.pop('unlocked')
+        result['locked']=bool(result['passkey_count']) and unlocked<=now
+        if result['passkey_count'] and not result['locked'] and unlocked<now+UNLOCK_IDLE-30:  # el uso mantiene desbloqueada la sesión
+            DB.execute('UPDATE sessions SET unlocked=? WHERE token=?',(now+UNLOCK_IDLE,digest))
+        DB.commit();return result
+
+
+def unlock(token):
+    """Called only after a verified biometric (user-verifying) passkey assertion."""
+    with LOCK: DB.execute('UPDATE sessions SET unlocked=? WHERE token=?',(time.time()+UNLOCK_IDLE,hashlib.sha256(token.encode()).hexdigest()));DB.commit()
 
 
 def logout(token):
