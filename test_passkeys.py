@@ -92,14 +92,13 @@ try:
     me = phone.call('me')
     assert not me.get('locked') and me['user']['passkey_count'] == 0
 
-    # Registrar Face ID exige la contraseña y verificación de usuario (biometría).
-    phone.call('me/passkeys/options', {'password': 'mala'}, 403)
+    # Registrar Face ID solo exige verificación de usuario (biometría).
     face = Authenticator()
-    options = phone.call('me/passkeys/options', {'password': password})
+    options = phone.call('me/passkeys/options', {})
     assert options['authenticatorSelection']['userVerification'] == 'required'
     assert options['authenticatorSelection']['authenticatorAttachment'] == 'platform'
     phone.call('me/passkeys/register', {'credential': Authenticator(verified=False).register(options), 'label': 'x'}, 403)
-    options = phone.call('me/passkeys/options', {'password': password})
+    options = phone.call('me/passkeys/options', {})
     listed = phone.call('me/passkeys/register', {'credential': face.register(options), 'label': 'iPhone de Jesús'})
     assert [p['label'] for p in listed['passkeys']] == ['iPhone de Jesús']
 

@@ -54,10 +54,9 @@
       }
       if(!supported()){panel.append(make('p','Este navegador no permite Face ID (hace falta HTTPS y un dispositivo compatible).'));panel.append(status);return;}
       panel.append(button(list.length?'Añadir este dispositivo':'Activar Face ID en este dispositivo',async()=>{
-        const password=prompt('Confirma tu contraseña para activar Face ID');if(!password)return;
         status.textContent='';
         try{
-          const created=await options.request('me/passkeys/options',{password});
+          const created=await options.request('me/passkeys/options',{});
           const credential=await navigator.credentials.create({publicKey:{
             rp:created.rp,user:{id:toBuffer(created.user.id),name:created.user.name,displayName:created.user.displayName},
             challenge:toBuffer(created.challenge),pubKeyCredParams:created.pubKeyCredParams,timeout:created.timeout,attestation:'none',
