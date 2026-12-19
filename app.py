@@ -95,6 +95,7 @@ SERVICE_ARTWORK = json.loads((ROOT / 'assets/service-artwork.json').read_text())
 STATIC_ASSETS = {
     '/assets/appearance-catalog.js': ('assets/appearance-catalog.js', 'application/javascript'),
     '/assets/authentik.js': ('assets/authentik.js', 'application/javascript'),
+    '/assets/passkeys.js': ('assets/passkeys.js', 'application/javascript'),
     '/assets/identity.js': ('assets/identity.js', 'application/javascript'),
     '/assets/blocked-notifications.js': ('assets/blocked-notifications.js', 'application/javascript'),
     '/assets/notification-center.js': ('assets/notification-center.js', 'application/javascript'),
