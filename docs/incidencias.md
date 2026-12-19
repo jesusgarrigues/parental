@@ -27,7 +27,7 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 - **Causa:** la identidad del dispositivo era solo una cookie de sesión; nada verificaba a la persona.
 - **Solución:** passkeys WebAuthn con verificación de usuario obligatoria (`passkeys.py`, `assets/passkeys.js`, tabla `passkeys`, `webauthn==3.1.0`). Con una passkey registrada la sesión se bloquea a los 5 minutos sin uso y al reabrir la app. El candado lo impone el servidor (HTTP 423 salvo desbloquear o cerrar sesión). Registrar o quitar una passkey exige la contraseña. `test_passkeys.py` usa un autenticador simulado: rechaza aserciones sin verificación de usuario, con otro origen o repetidas.
 - **Despliegue:** reconstruir la imagen. Cada adulto activa Face ID en Mi perfil desde su móvil. Si el proxy no reenvía el Host original, definir `PASSKEY_ORIGIN`.
-- **Lecciones / pendiente:** la contraseña sigue abriendo siempre; si un niño la conociera, el candado no sirve. Falta probar en iPhone real con la PWA instalada.
+- **Lecciones / pendiente:** al desplegar, `passkeys.js` devolvía 401 porque `app.py` sirve los ficheros de `assets/` desde una lista y faltaba añadirlo; corregido y cubierto en `test_passkeys.py`. La contraseña sigue abriendo siempre; si un niño la conociera, el candado no sirve. Falta probar en iPhone real con la PWA instalada.
 
 ### 2026-12-19 · Pynintendoparental 2.7.2 por el paso de Nintendo a la API v3 (#126)
 

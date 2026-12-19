@@ -87,6 +87,8 @@ try:
         raise RuntimeError('App did not start')
     password = 'admin-password-1234'
     phone.call('auth/setup', {'token': initial, 'username': 'admin', 'password': password})
+    with urllib.request.urlopen(ORIGIN + '/assets/passkeys.js', timeout=5) as asset:  # sin sesión: el navegador debe poder cargarlo
+        assert asset.status == 200 and b'ParentalPasskeys' in asset.read()
     me = phone.call('me')
     assert not me.get('locked') and me['user']['passkey_count'] == 0
 
