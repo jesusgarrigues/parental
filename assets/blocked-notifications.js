@@ -66,7 +66,7 @@
     const previous=document.activeElement;close.previous=previous;
     const backdrop=make('div','','adguard-modal-backdrop authorization-backdrop');backdrop.id='blocked-authorization';
     const modal=make('section','','adguard-modal authorization-modal');modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','blocked-authorization-title');
-    const title=make('h2','Permitir '+options.name(target.service));title.id='blocked-authorization-title';
+    const title=make('h2',(options.user.role==='solicitante'?'Solicitar ':'Permitir ')+options.name(target.service));title.id='blocked-authorization-title';
     const head=make('div','','row authorization-heading'),identity=make('div','','authorization-identity');identity.append(options.icon(target.service),title);const dismiss=action('Cerrar',()=>close(),'ghost');head.append(identity,dismiss);
     modal.append(head,make('p',target.client,'authorization-client'));
     const event=options.state.events.find(e=>e.client===target.client&&e.service===target.service&&e.kind==='blocked');
@@ -86,7 +86,7 @@
       for(const value of [5,10,15,20,30,60,120].filter(m=>options.user.role!=='responsable'||m<=options.user.max_minutes)){const option=make('option',value+' minutos');option.value=value;option.selected=value===20;minutes.append(option);}
       modal.append(label,minutes);
       let reason=null;if(mayRequest){const reasonLabel=make('label','Motivo (opcional)');reason=make('textarea');reason.id='authorization-reason';reason.maxLength=1000;reasonLabel.htmlFor=reason.id;modal.append(reasonLabel,reason);}
-      const submit=action(mayGrant?'Autorizar tiempo':'Solicitar aprobación',async()=>{
+      const submit=action(mayGrant?'Autorizar tiempo':'Solicitar',async()=>{
         const selected=Number(minutes.value);if(!selected)return;
         backdrop.dataset.pending='true';for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=true;feedback.textContent=mayGrant?'Aplicando permiso…':'Enviando solicitud…';
         try{const body={client:target.client,service:target.service,minutes:selected};if(reason)body.reason=reason.value;if(mayGrant)body.from_blocked_event=true;

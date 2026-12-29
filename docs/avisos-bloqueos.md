@@ -1,6 +1,6 @@
 # Avisos de servicios bloqueados
 
-En **Ajustes → Parental → Intentos bloqueados**, cada administrador o responsable configura sus propios avisos:
+En **Ajustes → Parental → Intentos bloqueados**, cada administrador o responsable configura sus propios avisos (los de los solicitantes se describen más abajo):
 
 - **Todos los servicios bloqueados**, **Solo los servicios seleccionados** o **Ningún servicio**.
 - Catálogo obtenido de AdGuard, agrupado y con búsqueda.
@@ -9,6 +9,19 @@ En **Ajustes → Parental → Intentos bloqueados**, cada administrador o respon
 - Intervalo mínimo de 5 a 1440 minutos entre avisos del mismo cliente y servicio. Las solicitudes explícitas de tiempo siguen teniendo sus avisos independientes.
 
 Las preferencias se guardan en el volumen de datos, por usuario. No cambian restricciones ni borran Actividad. Las cuentas con acceso limitado solo ven sus clientes. Cambiar preferencias no reenvía el historial. Los avisos iniciales de servicios están activados; sigue siendo necesario conceder permiso al navegador.
+
+## Aviso en el dispositivo del niño
+
+Cuando AdGuard bloquea un servicio en el dispositivo de una cuenta **Solicitante**, ese dispositivo recibe «Estás intentando usar YouTube · ¿Quieres solicitar más tiempo?». Al pulsarlo se abre la solicitud; con **Solicitar** llega a los administradores y a los responsables de ese cliente.
+
+Preparación en cada iPad:
+
+1. Crea la cuenta del niño con rol Solicitante y asígnale su cliente de AdGuard.
+2. Instala Parental en la pantalla de inicio (iPadOS 16.4 o posterior) e inicia sesión con esa cuenta.
+3. Comprueba que ese cliente aparece marcado como este dispositivo. Si la cuenta tiene un solo cliente no hace falta.
+4. Pulsa **Activar avisos** y acepta el permiso.
+
+Los padres siguen recibiendo sus avisos igual; en su propio móvil, si es él el bloqueado, el aviso ofrece autorizar el tiempo directamente (con la sesión bloqueada, primero pide Face ID). El niño no configura los suyos: se avisa de todos los servicios bloqueados, como mucho cada 15 minutos por servicio, y no mientras tenga una solicitud pendiente de ese servicio. No avisa de protecciones generales (filtrado DNS, control parental, navegación y búsqueda seguras). Lo que se detecta es una consulta DNS: una app en segundo plano puede provocar el aviso, y puede tardar unos segundos.
 
 ## Desde un aviso
 
