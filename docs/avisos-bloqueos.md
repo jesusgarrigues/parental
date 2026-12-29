@@ -21,7 +21,7 @@ Preparación en cada iPad:
 3. Comprueba que ese cliente aparece marcado como este dispositivo. Si la cuenta tiene un solo cliente no hace falta.
 4. Pulsa **Activar avisos** y acepta el permiso.
 
-Los padres siguen recibiendo sus avisos igual; en su propio móvil, si es él el bloqueado, el aviso ofrece autorizar el tiempo directamente (con la sesión bloqueada, primero pide Face ID). El niño no configura los suyos: se avisa de todos los servicios bloqueados, como mucho cada 15 minutos por servicio, y no mientras tenga una solicitud pendiente de ese servicio. No avisa de protecciones generales (filtrado DNS, control parental, navegación y búsqueda seguras). Lo que se detecta es una consulta DNS: una app en segundo plano puede provocar el aviso, y puede tardar unos segundos.
+Los padres siguen recibiendo sus avisos igual; en su propio móvil, si es él el bloqueado, el aviso ofrece autorizar el tiempo directamente (con la sesión bloqueada, primero pide Face ID). El niño no configura los suyos: se avisa de todos los servicios bloqueados en cada intento, sin periodo de espera, salvo mientras tenga una solicitud pendiente de ese servicio. Abrir una app genera decenas de consultas DNS: las que llegan en menos de un minuto cuentan como el mismo intento. El intervalo de **Intentos bloqueados** solo limita lo que reciben los adultos. No avisa de protecciones generales (filtrado DNS, control parental, navegación y búsqueda seguras). Lo que se detecta es una consulta DNS: una app en segundo plano puede provocar el aviso, y puede tardar unos segundos.
 
 ## Botones del aviso y «Autorizar aquí»
 

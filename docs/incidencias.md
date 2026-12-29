@@ -21,6 +21,14 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 ## Fichas detalladas
 
+### 2026-12-29 · El aviso no llegaba al niño en cada intento (#138)
+
+- **Síntoma:** un niño abre YouTube en su iPad y no le sale «Estás intentando usar YouTube», aunque el aviso de prueba funciona y los adultos sí lo reciben.
+- **Causa:** había 15 minutos de espera por dispositivo y servicio, contados desde el intento anterior aunque ese aviso no se hubiera enviado a nadie. Además, las consultas repetidas se unen en un mismo evento durante unos minutos y un evento ya visto no volvía a avisar.
+- **Solución:** el dispositivo bloqueado recibe el aviso en cada intento (`prompt_again` en `notification_center.py`); solo se unen las consultas de un mismo minuto (`PROMPT_GAP`). El intervalo queda para los adultos, que no reciben más avisos que antes. `sw.js` usa `renotify` para que un segundo aviso no sustituya al anterior en silencio. Cinco pruebas nuevas en `test_notification_center.py`.
+- **Despliegue:** actualizar la imagen y volver a abrir Parental en cada iPad para que cargue el nuevo `sw.js`.
+- **Lecciones / pendiente:** si una app insiste en segundo plano, el aviso puede repetirse cada minuto; valorar entonces un límite. Los falsos avisos de «Amazon» se resuelven en AdGuard permitiendo los servidores de AWS y CloudFront a esos clientes.
+
 ### 2026-12-19 · Detección automática del dispositivo con un nombre DNS único (#134)
 
 - **Síntoma:** había que marcar a mano «Es este dispositivo» en cada aparato (#132).
@@ -73,6 +81,7 @@ Las entradas más recientes van primero. No se incluyen IPs, usuarios ni credenc
 
 | Fecha | Issue | Área | Incidencia |
 |---|---|---|---|
+| 2026-12-29 | [#138](https://github.com/jesusgarrigues/parental/issues/138) | Avisos | El aviso no llegaba al niño en cada intento |
 | 2026-12-19 | [#134](https://github.com/jesusgarrigues/parental/issues/134) | Interfaz | Detección automática del dispositivo con un nombre DNS único |
 | 2026-12-19 | [#132](https://github.com/jesusgarrigues/parental/issues/132) | Interfaz | El cliente del dispositivo actual sale el primero |
 | 2026-12-19 | [#127](https://github.com/jesusgarrigues/parental/issues/127) | Acceso | Face ID / huella para abrir Parental en dispositivos vinculados |

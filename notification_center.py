@@ -211,7 +211,10 @@ class Center:
             users = [auth.public(r) for r in auth.DB.execute("SELECT * FROM users WHERE active=1 AND role IN ('admin','responsable','solicitante')")]
             for user in users:
                 config = blocked_alerts.preferences(user)
-                evaluated,excluded=blocked_alerts.evaluate(user,events,config,now=now)
+                # Repeated queries are merged into one event for minutes: a child is judged by the latest attempt.
+                child = user['role'] == 'solicitante'
+                scoped = [dict(e,time=max(e['time'],e.get('last_seen',e['time']))) for e in events] if child else events
+                evaluated,excluded=blocked_alerts.evaluate(user,scoped,config,now=now)
                 eligible = {e['id'] for e in evaluated}
                 auth.DB.execute('INSERT OR REPLACE INTO alert_meta VALUES(?,?)', ('scan:'+str(user['id']),json.dumps({'time':now,'events_in_scope':sum(self.visible(user,e) for e in events),'eligible':len(eligible),'excluded':{k:v for k,v in excluded.items() if k!='not_blocked_or_outside_scope'}})))
                 for event in sorted(events,key=lambda e:(e['time'],e['id'])):
@@ -222,7 +225,7 @@ class Center:
                     if existing:
                         self.insert(user,source,'blocked',event['client'],event['service'],event['time'],detail)
                         continue
-                    if event['time'] < self.started or event['id'] not in eligible or self.asked(user, event['client'], event['service']):
+                    if (detail['last_seen'] if child else event['time']) < self.started or event['id'] not in eligible or self.asked(user, event['client'], event['service']):
                         reasons['history_preferences_or_cooldown']=reasons.get('history_preferences_or_cooldown',0)+1
                         continue
                     made+=self.insert(user,source,'blocked',event['client'],event['service'],event['time'],detail)
@@ -248,10 +251,13 @@ class Center:
                 previous=json.loads(old['detail'])
                 detail['attempts']=max(previous.get('attempts',1),detail.get('attempts',1))
                 detail['last_seen']=max(previous.get('last_seen',created),detail.get('last_seen',created))
+                detail['prompted']=previous.get('prompted',created)
+                self.prompt_again(user,old['id'],client,service,detail)
                 auth.DB.execute('UPDATE alerts SET detail=? WHERE id=?',(json.dumps(detail,ensure_ascii=False),old['id']))
             return 0
         own = user['role']=='solicitante' or auth.DB.execute("SELECT 1 FROM alert_devices WHERE user_id=? AND client=? AND client!=''", (user['id'],client)).fetchone()
-        reopen=blocked_alerts.CHILD_COOLDOWN*60 if own else None
+        reopen=0 if own else None
+        if kind=='blocked': detail['prompted']=detail.get('last_seen',created)
         group=self.group(user['id'],client,service,created,reopen) if kind=='blocked' else None
         result = auth.DB.execute('INSERT INTO alerts(user_id,source,kind,client,service,created,detail,group_id,read_at) VALUES(?,?,?,?,?,?,?,?,?)', (user['id'],source,kind,client,service,created,json.dumps(detail,ensure_ascii=False),group['id'] if group else None,group['read_at'] if group else None))
         if result.rowcount:
@@ -259,6 +265,19 @@ class Center:
                 if not self.targets(user, device['client'], {'kind':kind,'client':client}): continue
                 auth.DB.execute("INSERT OR IGNORE INTO alert_deliveries VALUES(?,?,'pending',0,?,'')", (result.lastrowid,device['id'],self.clock()))
         return result.rowcount
+
+    def prompt_again(self, user, alert, client, service, detail):
+        """Another attempt on the blocked device itself: ask there again, without repeating it on the adults' phones."""
+        last=detail['last_seen']
+        if last-detail['prompted']<blocked_alerts.PROMPT_GAP or last<self.clock()-120 or self.asked(user,client,service): return
+        devices=[d['id'] for d in auth.DB.execute('SELECT id,client FROM alert_devices WHERE user_id=?',(user['id'],))
+                 if (self.targets(user,d['client'],{'kind':'blocked','client':client}) if user['role']=='solicitante' else d['client']==client)]
+        if not devices: return
+        detail['prompted']=last
+        for device in devices:
+            auth.DB.execute("INSERT OR REPLACE INTO alert_deliveries VALUES(?,?,'pending',0,?,'')",(alert,device,self.clock()))
+        auth.DB.execute('UPDATE alert_groups SET read_at=NULL WHERE id=(SELECT group_id FROM alerts WHERE id=?)',(alert,))
+        auth.DB.execute('UPDATE alerts SET read_at=NULL WHERE id=?',(alert,))
 
     def register(self, user, body):
         device = device_id(body.get('device'))

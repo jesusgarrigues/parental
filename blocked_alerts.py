@@ -4,8 +4,9 @@ import auth
 
 PROTECTIONS = ('@filtering', '@parental', '@safebrowsing', '@safesearch')
 MODES = ('all', 'selected', 'none')
-# Solicitantes: minutes between two prompts for the same device and service; they do not configure their alerts.
-CHILD_COOLDOWN = 15
+# The blocked device itself is prompted on every attempt; the interval only protects adults from other people's.
+# Opening an app makes dozens of DNS queries, so those within this many seconds count as one attempt.
+PROMPT_GAP = 60
 
 
 
@@ -15,7 +16,7 @@ def defaults():
 
 def preferences(user, allowed=None):
     if user['role'] == 'solicitante':
-        return {'preferences': dict(defaults(), cooldown_minutes=CHILD_COOLDOWN), 'updated': 0}
+        return {'preferences': dict(defaults(), cooldown_minutes=0), 'updated': 0}
     with auth.LOCK:
         row = auth.DB.execute('SELECT config,updated FROM notification_preferences WHERE user_id=?', (user['id'],)).fetchone()
     config = json.loads(row['config']) if row else defaults()
