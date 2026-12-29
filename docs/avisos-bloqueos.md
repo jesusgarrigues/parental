@@ -27,7 +27,9 @@ Los padres siguen recibiendo sus avisos igual; en su propio móvil, si es él el
 
 En Chrome y Edge (Android y ordenador) el aviso lleva botones: **Solicitar** y **Autorizar aquí** para el niño, **Autorizar** para el adulto. iPhone, iPad y Safari en Mac no muestran botones en avisos web: al tocar el aviso se abre el diálogo con las mismas opciones.
 
-**Autorizar aquí** permite a un responsable o administrador conceder el tiempo en el propio dispositivo del niño escribiendo su usuario y contraseña. No deja su sesión abierta, respeta su límite de minutos, se anota en Registro y da por aprobada la solicitud pendiente. Cinco fallos bloquean esta vía durante 15 minutos sin afectar al inicio de sesión normal. Escribe la contraseña sin que te miren y no dejes que el dispositivo la guarde. Las cuentas sin contraseña (solo Authentik) no pueden usarla.
+**Autorizar aquí** permite a un responsable o administrador conceder el tiempo en el propio dispositivo del niño tecleando solo su PIN: el PIN dice quién autoriza. No abre sesión del adulto, respeta sus dispositivos y su límite de minutos, se anota en Registro a su nombre y da por aprobada la solicitud pendiente.
+
+Cada adulto configura su PIN (4 a 8 cifras) en **Ajustes → Mi perfil → PIN para autorizar**; no puede haber dos iguales y para guardarlo se pide la contraseña (las cuentas solo Authentik no tienen y se guarda con la sesión). Los fallos se cuentan por cuenta de niño: cada 5 hay una pausa de 15 minutos y con 10 seguidos «Autorizar aquí» queda anulado en esa cuenta hasta que un adulto guarde de nuevo su PIN. Teclea el PIN sin que te miren.
 
 ## Desde un aviso
 

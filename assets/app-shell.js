@@ -112,6 +112,19 @@
       settings.querySelector('button').hidden = installed();
     }
   }
+  function pinSection(parent, account) {
+    const box=make('details','','profile-pin');box.id='profile-pin';box.append(make('summary','PIN para autorizar'));
+    box.append(make('p','Con él autorizas tiempo en el dispositivo de un niño, en «Autorizar aquí». De 4 a 8 cifras, distinto del de los demás adultos.'));
+    const field=(id,title,numeric)=>{const label=make('label',title),input=make('input');input.id=id;input.type='password';input.autocomplete='off';label.htmlFor=id;if(numeric){input.inputMode='numeric';input.maxLength=8;}box.append(label,input);return input;};
+    const pin=field('profile-pin-value','PIN nuevo',true),password=field('profile-pin-password','Tu contraseña',false);
+    const status=make('p','','profile-feedback');status.setAttribute('role','status');
+    status.textContent=account.has_pin?'Ya tienes un PIN.':'Todavía no tienes PIN.';
+    const save=async value=>{try{const saved=await callbacks.request('me/pin',{pin:value,password:password.value});account.has_pin=saved.has_pin;status.textContent=saved.has_pin?'PIN guardado.':'PIN quitado.';pin.value='';password.value='';}catch(error){status.textContent='No se pudo guardar: '+error.message;}};
+    const button=(title,handler,cls)=>{const b=make('button',title,cls);b.type='button';b.onclick=handler;box.append(b);return b;};
+    button('Guardar PIN',()=>{if(!pin.value){status.textContent='Escribe un PIN de 4 a 8 cifras.';return;}return save(pin.value);},'primary').id='profile-pin-save';
+    button('Quitar PIN',()=>save(''),'ghost');
+    box.append(status);parent.append(box);
+  }
   function renderSettings(root, account) {
     callbacks.settingsStart?.();
     const group = (title) => { const n = make('section', '', 'form-section settings-section'); n.append(make('h3', title)); root.append(n); return n; };
@@ -125,6 +138,7 @@
     const status=make('p','','profile-feedback');status.setAttribute('role','status');
     const picker=window.ParentalIdentity.picker(account.avatar,()=>{callbacks.avatarDraft();status.textContent='Cara seleccionada. Guarda para conservarla.';});details.append(picker.element);
     const save=action(details,'Guardar cara',async()=>{const chosen=picker.getValue();save.disabled=true;const choices=[...picker.element.querySelectorAll('button,input,select')];for(const choice of choices)choice.disabled=true;try{await callbacks.saveAvatar(chosen,profile);const next=window.ParentalIdentity.avatar({...account,avatar:chosen},'account-avatar');profileIdentity.replaceChild(next,profileIdentity.firstChild);status.textContent='Cara guardada.';}catch(error){status.textContent='No se pudo guardar: '+error.message;}finally{save.disabled=false;for(const choice of choices)choice.disabled=false;}},'primary');details.append(status);profile.append(details);
+    if (['admin','responsable'].includes(account.role)) pinSection(profile, account);
     window.ParentalAuthentik.profile(profile,account,{request:callbacks.request,beforeRedirect:callbacks.identityLeave});
     window.ParentalPasskeys?.profile(profile,account,{request:callbacks.request});
     action(profile, 'Cerrar sesión', callbacks.signout, 'ghost');

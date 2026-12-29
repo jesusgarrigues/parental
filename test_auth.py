@@ -107,4 +107,36 @@ class RoleTests(unittest.TestCase):
         h.body=lambda:{'avatar':'face-02','user_id':self.admin['id']};h.do_POST();self.assertEqual(h.respond.call_args.args[0],400)
         h.path='/api/users/avatar';h.do_POST();self.assertEqual(h.respond.call_args.args[0],403)
 
+class PinTests(unittest.TestCase):
+    def setUp(self):
+        self.old=auth.DB;self.folder=tempfile.TemporaryDirectory();auth.init(self.folder.name)
+        self.admin=auth.save_user(None,{'username':'admin','password':'test-password-1234','role':'admin'},bootstrap=True)
+        self.mother=auth.save_user(self.admin,{'username':'mother','password':'test-password-1234','role':'responsable','clients':['iPad']})
+        self.child=auth.save_user(self.admin,{'username':'child','password':'test-password-1234','role':'solicitante','clients':['iPad','TV']})
+        auth.set_pin(self.admin,'4821','test-password-1234','test')
+
+    def tearDown(self):
+        auth.DB.close();auth.DB=self.old;self.folder.cleanup()
+
+    def wrong(self,message,pin='0001',client='iPad'):
+        with self.assertRaisesRegex(auth.Forbidden,message):auth.check_pin(self.child,pin,client)
+
+    def test_the_pin_alone_identifies_the_adult(self):
+        with self.assertRaisesRegex(ValueError,'cogido'):auth.set_pin(self.mother,'4821','test-password-1234','test')
+        auth.set_pin(self.mother,'7390','test-password-1234','test')
+        self.assertEqual(auth.check_pin(self.child,'7390','iPad')['username'],'mother')
+        self.assertEqual(auth.check_pin(self.child,'4821','iPad')['username'],'admin')
+        self.wrong('PIN incorrecto','7390','TV')  # Outside the clients this adult manages.
+
+    def test_guessing_pauses_and_then_disables_local_authorization(self):
+        for _ in range(5):self.wrong('PIN incorrecto')
+        self.wrong('Espera 15 minutos')
+        auth.DB.execute('UPDATE users SET pin_until=0')
+        for _ in range(5):self.wrong('PIN incorrecto')
+        auth.DB.execute('UPDATE users SET pin_until=0')
+        self.wrong('bloqueado','4821')
+        auth.set_pin(self.admin,'4821','test-password-1234','test')
+        self.assertEqual(auth.check_pin(self.child,'4821','iPad')['username'],'admin')
+
+
 if __name__=='__main__':unittest.main()

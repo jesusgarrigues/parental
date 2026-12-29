@@ -1085,16 +1085,14 @@ def scoped_state(user):
     return data
 
 
-def permit_local(user, body, ip):
-    """A parent authorises on the child's device with their own password; no parent session stays behind."""
+def permit_local(user, body):
+    """A parent authorises on the child's device with their PIN; no parent session is opened there."""
     auth.require(user, 'solicitante')
     client, service, minutes = body.get('client'), body.get('service'), body.get('minutes')
     if not isinstance(client, str) or client.startswith('nintendo:') or not isinstance(service, str):
         raise ValueError('Solicitud de autorización inválida')
     auth.scoped(user, client)
-    # Separate attempt counter: guessing here must not lock the parent out of their own sign-in.
-    token, _, parent = auth.login(body.get('username'), body.get('password'), 'local:' + ip)
-    auth.logout(token)
+    parent = auth.check_pin(user, body.get('pin'), client)
     auth.grant(parent, client, minutes)
     permit(client, service, minutes, True, granted_by=parent['username'])
     with auth.LOCK:
@@ -1636,6 +1634,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(
                     200, passkeys.remove(user, body.get('id'), body.get('password'), self.client_address[0])
                 )
+            if self.path == '/api/me/pin':
+                return self.respond(
+                    200, auth.set_pin(user, body.get('pin'), body.get('password'), self.client_address[0])
+                )
             if self.path == '/api/me/alerts/device':
                 return self.respond(200, ALERTS.register(user, body))
             if self.path == '/api/me/alerts/disconnect':
@@ -1739,7 +1741,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {'ok': True})
             if self.path == '/api/permit/local':
                 with LOCK:
-                    return self.respond(200, permit_local(user, body, self.client_address[0]))
+                    return self.respond(200, permit_local(user, body))
             if self.path == '/api/permit':
                 auth.grant(user, body['client'], body['minutes'])
                 auth.bedtime_option(body, body['client'])
