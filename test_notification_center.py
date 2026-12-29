@@ -274,6 +274,44 @@ class ChildPromptTests(CenterFixture):
         self.center.register(self.child,{'device':self.ipad,'client':'Other'})
         self.assertEqual(auth.DB.execute('SELECT client FROM alert_devices WHERE id=?',(self.ipad,)).fetchone()[0],'iPad')
 
+    def attempt(self,seconds,identifier=1):
+        """The poller keeps one event and moves last_seen while queries repeat."""
+        self.now+=seconds;self.center.sync([dict(self.event(identifier,'iPad',when=self.start),last_seen=self.now)]);self.center.dispatch()
+
+    def test_every_attempt_prompts_the_child_but_not_the_adults(self):
+        self.center.register(self.admin,{'device':self.device,'subscription':self.sub('https://web.push.apple.com/adult')})
+        self.start=self.now+10
+        self.attempt(10);self.assertEqual(len(self.sent),2)  # Child and adult.
+        self.attempt(20);self.assertEqual(len(self.sent),2)  # Same opening: more DNS queries.
+        self.attempt(60);self.assertEqual(len(self.sent),3)
+        self.assertEqual(self.sent[-1]['title'],'Estás intentando usar YouTube')
+        self.attempt(0);self.assertEqual(len(self.sent),3)  # Nothing new, nothing sent.
+
+    def test_prompt_after_reading_the_previous_one(self):
+        self.start=self.now+10;self.attempt(10)
+        self.center.read(self.child,{'id':self.center.snapshot(self.child)['items'][0]['id']})
+        self.attempt(70);self.assertEqual(len(self.sent),2)
+
+    def test_attempt_before_enabling_alerts_does_not_silence_the_next(self):  # #138
+        self.center.disconnect(self.child,self.ipad)
+        self.start=self.now+10;self.attempt(10);self.assertEqual(self.sent,[])
+        self.center.register(self.child,{'device':self.ipad,'client':'iPad','subscription':self.sub()})
+        self.attempt(70);self.assertEqual(len(self.sent),1)
+
+    def test_attempt_after_a_resolved_request_prompts_within_the_same_event(self):
+        auth.DB.execute("INSERT INTO requests(user_id,client,service,minutes,status,created) VALUES(?,'iPad','youtube',20,'pending',?)",(self.child['id'],self.now));auth.DB.commit()
+        self.start=self.now+10;self.attempt(10);self.attempt(140);self.assertEqual(self.sent,[])
+        auth.DB.execute("UPDATE requests SET status='rejected'");auth.DB.commit()
+        self.attempt(60);self.assertEqual(len(self.sent),1)
+
+    def test_adult_on_own_phone_is_prompted_again_only_there(self):
+        self.center.register(self.admin,{'device':self.device,'client':'iPad','subscription':self.sub('https://web.push.apple.com/adult')})
+        self.center.register(self.admin,{'device':'device-other-1234567890','subscription':self.sub('https://web.push.apple.com/other')})
+        self.center.disconnect(self.child,self.ipad)
+        self.start=self.now+10;self.attempt(10);self.assertEqual(len(self.sent),2)
+        self.attempt(70);self.assertEqual(len(self.sent),3)
+        self.assertEqual(self.sent[-1]['title'],'Estás intentando usar YouTube')
+
     def test_read_prompt_asks_again_after_cooldown(self):
         self.block(1)
         self.center.read(self.child,{'id':self.center.snapshot(self.child)['items'][0]['id']})

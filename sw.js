@@ -30,6 +30,8 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
   const options={body:data.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:typeof data.tag==='string'?data.tag.slice(0,128):'parental-push',data:{target,url:target?ParentalTargets.url(target):'/'}};
   // Buttons appear where the system supports them (Chrome, Edge); Apple ignores them and the tap offers the same choices.
   if(Array.isArray(data.actions))options.actions=data.actions.filter(a=>a&&['open','local'].includes(a.action)&&typeof a.title==='string').slice(0,2).map(a=>({action:a.action,title:a.title.slice(0,32)}));
+  // Without this, a second attempt silently replaces the previous prompt.
+  if(options.tag.startsWith('parental-ask-'))options.renotify=true;
   await self.registration.showNotification(data.title,options);
   if(Number.isSafeInteger(data.badge_count)&&data.badge_count>=0){try{if(data.badge_count)await self.navigator.setAppBadge?.(data.badge_count);else await self.navigator.clearAppBadge?.();}catch{}}
   for(const client of await self.clients.matchAll({type:'window'}))client.postMessage({type:'parental:alerts-updated'});
