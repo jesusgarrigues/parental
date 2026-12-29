@@ -66,7 +66,8 @@ class CenterTests(CenterFixture):
 
     def test_roles_scope_and_other_users_read(self):
         item=self.fresh();self.assertEqual(self.center.snapshot(self.parent)['unread'],1)
-        self.assertEqual(self.center.snapshot(self.child)['unread'],0)
+        self.assertEqual(self.center.snapshot(self.child)['unread'],1)  # Own client, own copy.
+        self.assertEqual(self.center.snapshot(dict(self.child,clients=['Other']))['unread'],0)
         with self.assertRaises(auth.Forbidden):self.center.read(self.parent,{'id':item['id']})
         with self.assertRaises(auth.Forbidden):self.center.delivery(self.child,{'device':self.device,'id':item['id'],'status':'claim'})
         self.parent['clients']=[];self.assertEqual(self.center.snapshot(self.parent)['unread'],0)
@@ -240,5 +241,61 @@ class GroupedBadgeTests(CenterFixture):
         self.assertEqual(len(data['groups']),1);self.assertEqual(data['groups'][0]['attempts'],12)
         self.assertEqual(data['groups'][0]['first_seen'],first);self.assertEqual(data['groups'][0]['last_seen'],self.now)
         self.assertEqual(data['groups'][0]['detail']['servers'],['Principal','Réplica'])
+
+class ChildPromptTests(CenterFixture):
+    ipad='child-ipad-1234567890'
+
+    def setUp(self):
+        super().setUp()
+        self.child=auth.save_user(self.admin,{'id':self.child['id'],'username':'child','password':'test-password-1234','role':'solicitante','clients':['TV','iPad']})
+        self.center.register(self.child,{'device':self.ipad,'client':'iPad','subscription':self.sub()})
+
+    def block(self,identifier,client='iPad',service='youtube'):
+        self.now+=10;self.center.sync([self.event(identifier,client,service)]);self.center.dispatch()
+
+    def test_prompt_only_on_the_blocked_device(self):
+        self.block(1,'TV')
+        self.assertEqual(self.sent,[])
+        self.block(2)
+        self.assertEqual([p['title'] for p in self.sent],['Estás intentando usar YouTube'])
+        self.assertEqual(self.sent[0]['target']['client'],'iPad')
+
+    def test_unlinked_device_with_several_clients_is_not_prompted(self):
+        self.center.disconnect(self.child,self.ipad)
+        self.center.register(self.child,{'device':self.ipad,'subscription':self.sub()})
+        self.block(1)
+        self.assertEqual(self.sent,[])
+
+    def test_console_does_not_make_the_only_device_ambiguous(self):
+        child=dict(self.child,clients=['iPad','nintendo:ABC'])
+        self.assertTrue(self.center.targets(child,'',{'kind':'blocked','client':'iPad'}))
+
+    def test_foreign_client_cannot_be_claimed(self):
+        self.center.register(self.child,{'device':self.ipad,'client':'Other'})
+        self.assertEqual(auth.DB.execute('SELECT client FROM alert_devices WHERE id=?',(self.ipad,)).fetchone()[0],'iPad')
+
+    def test_read_prompt_asks_again_after_cooldown(self):
+        self.block(1)
+        self.center.read(self.child,{'id':self.center.snapshot(self.child)['items'][0]['id']})
+        self.now+=1200;self.block(2)
+        self.assertEqual(len(self.sent),2)
+
+    def test_adult_on_own_phone_is_offered_to_authorize(self):
+        self.center.register(self.admin,{'device':self.device,'client':'TV','subscription':self.sub('https://web.push.apple.com/adult')})
+        self.block(1,'TV')
+        self.assertEqual([(p['title'],p['body']) for p in self.sent],[('Estás intentando usar YouTube','¿Quieres autorizar más tiempo? Pulsa para autorizar.')])
+
+    def test_buttons_depend_on_who_is_blocked(self):
+        self.block(1)
+        self.assertEqual([a['title'] for a in self.sent[0]['actions']],['Solicitar','Autorizar aquí'])
+        self.center.register(self.admin,{'device':self.device,'subscription':self.sub('https://web.push.apple.com/adult')})
+        self.sent.clear();self.block(2,service='tiktok')
+        self.assertEqual({tuple(a['title'] for a in p['actions']) for p in self.sent},{('Autorizar',),('Solicitar','Autorizar aquí')})
+
+    def test_pending_request_silences_prompt_and_is_not_echoed_to_the_child(self):
+        auth.DB.execute("INSERT INTO requests(user_id,client,service,minutes,status,created) VALUES(?,'iPad','youtube',20,'pending',?)",(self.child['id'],self.now+5));auth.DB.commit()
+        self.block(1)
+        self.assertEqual(self.sent,[])
+        self.assertEqual(self.center.snapshot(self.child)['items'],[])
 
 if __name__=='__main__':unittest.main()

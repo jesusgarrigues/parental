@@ -124,6 +124,8 @@ class Center:
         """Add immutable 24h groups without deleting old alerts or changing requests."""
         with auth.LOCK:
             auth.DB.execute('CREATE TABLE IF NOT EXISTS alert_groups(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,client TEXT NOT NULL,service TEXT NOT NULL,created REAL NOT NULL,read_at REAL)')
+            if 'client' not in [r[1] for r in auth.DB.execute('PRAGMA table_info(alert_devices)')]:
+                auth.DB.execute("ALTER TABLE alert_devices ADD COLUMN client TEXT NOT NULL DEFAULT ''")
             if 'group_id' not in [r[1] for r in auth.DB.execute('PRAGMA table_info(alerts)')]:
                 auth.DB.execute('ALTER TABLE alerts ADD COLUMN group_id INTEGER')
             auth.DB.execute('CREATE INDEX IF NOT EXISTS alert_groups_lookup ON alert_groups(user_id,client,service,created)')
@@ -136,11 +138,14 @@ class Center:
             auth.DB.execute("UPDATE alerts SET read_at=(SELECT read_at FROM alert_groups WHERE id=alerts.group_id) WHERE group_id IN (SELECT id FROM alert_groups WHERE read_at IS NOT NULL)")
             auth.DB.commit()
 
-    def group(self, uid, client, service, created):
+    def group(self, uid, client, service, created, reopen=None):
         row = auth.DB.execute('SELECT * FROM alert_groups WHERE user_id=? AND client=? AND service=? AND created<=? AND created>? ORDER BY created DESC LIMIT 1',(uid,client,service,created,created-GROUP_WINDOW)).fetchone()
         if row is None:
             # A late query from the other DNS may precede the first observed query by seconds.
             row=auth.DB.execute('SELECT * FROM alert_groups WHERE user_id=? AND client=? AND service=? AND created>? AND created<=? ORDER BY created LIMIT 1',(uid,client,service,created,created+120)).fetchone()
+        # A child who already answered a prompt must be asked again the next time, not a day later.
+        if row is not None and reopen is not None and row['read_at'] is not None and created-row['created']>=reopen:
+            row=None
         if row is None:
             gid=auth.DB.execute('INSERT INTO alert_groups(user_id,client,service,created) VALUES(?,?,?,?)',(uid,client,service,created)).lastrowid
             row=auth.DB.execute('SELECT * FROM alert_groups WHERE id=?',(gid,)).fetchone()
@@ -169,7 +174,9 @@ class Center:
     def visible(self, user, item):
         if item['kind'] == 'signup':  # New-account requests are for administrators only (#98).
             return bool(user and user['role'] == 'admin')
-        return bool(user and user['role'] in ('admin', 'responsable') and (item['kind']=='test' or user['role'] == 'admin' or item['client'] in user['clients']))
+        if user and user['role'] == 'solicitante' and item['kind'] not in ('blocked', 'test'):
+            return False
+        return bool(user and user['role'] in ('admin', 'responsable', 'solicitante') and (item['kind']=='test' or user['role'] == 'admin' or item['client'] in user['clients']))
 
     def current(self, user, item):
         if not self.visible(user, item): return False
@@ -184,12 +191,24 @@ class Center:
         chosen = pref['preferences']['clients'].get(item['client'], pref['preferences'])
         service = item['service']
         selected = service in chosen['protections'] if service.startswith('@') else chosen['mode'] == 'all' or (chosen['mode'] == 'selected' and service in chosen['services'])
-        return selected and item['created'] > pref['updated']
+        return selected and item['created'] > pref['updated'] and not self.asked(user, item['client'], service)
+
+    def asked(self, user, client, service):
+        """A child with a pending request for this is not prompted to ask again."""
+        return user['role'] == 'solicitante' and any(
+            r['status']=='pending' and r['client']==client and r['service']==service for r in auth.requests_for(user))
+
+    def targets(self, user, device_client, item):
+        """Children are prompted only on the device that was blocked; adults on every device."""
+        if user['role'] != 'solicitante' or item['kind'] != 'blocked': return True
+        if device_client: return device_client == item['client']
+        # Consoles are not AdGuard clients: they do not make the blocked device ambiguous.
+        return [c for c in user['clients'] if not c.startswith('nintendo:')] == [item['client']]
 
     def sync(self, events):
         now, reasons, made = self.clock(), {}, 0
         with auth.LOCK:
-            users = [auth.public(r) for r in auth.DB.execute("SELECT * FROM users WHERE active=1 AND role IN ('admin','responsable')")]
+            users = [auth.public(r) for r in auth.DB.execute("SELECT * FROM users WHERE active=1 AND role IN ('admin','responsable','solicitante')")]
             for user in users:
                 config = blocked_alerts.preferences(user)
                 evaluated,excluded=blocked_alerts.evaluate(user,events,config,now=now)
@@ -203,7 +222,7 @@ class Center:
                     if existing:
                         self.insert(user,source,'blocked',event['client'],event['service'],event['time'],detail)
                         continue
-                    if event['time'] < self.started or event['id'] not in eligible:
+                    if event['time'] < self.started or event['id'] not in eligible or self.asked(user, event['client'], event['service']):
                         reasons['history_preferences_or_cooldown']=reasons.get('history_preferences_or_cooldown',0)+1
                         continue
                     made+=self.insert(user,source,'blocked',event['client'],event['service'],event['time'],detail)
@@ -211,7 +230,7 @@ class Center:
                     for row in auth.DB.execute('SELECT s.user_id,s.created,u.username FROM signups s JOIN users u ON u.id=s.user_id').fetchall():
                         if row['created'] >= self.started:
                             made += self.insert(user, 'signup:'+str(row['user_id']), 'signup', '', '', row['created'], {'user_id':row['user_id'],'username':row['username']})
-                for request in auth.requests_for(user):
+                for request in ([] if user['role'] == 'solicitante' else auth.requests_for(user)):
                     if request['status'] == 'pending' and request['created'] >= self.started:
                         made += self.insert(user, 'request:'+str(request['id']), 'request', request['client'], request['service'], request['created'], {'request_id':request['id'],'username':request['username'],'minutes':request['minutes']})
             auth.DB.execute('INSERT OR REPLACE INTO alert_meta VALUES(?,?)', ('scan', json.dumps({'time':now,'events':len(events),'created':made,'excluded':reasons})))
@@ -231,16 +250,21 @@ class Center:
                 detail['last_seen']=max(previous.get('last_seen',created),detail.get('last_seen',created))
                 auth.DB.execute('UPDATE alerts SET detail=? WHERE id=?',(json.dumps(detail,ensure_ascii=False),old['id']))
             return 0
-        group=self.group(user['id'],client,service,created) if kind=='blocked' else None
+        own = user['role']=='solicitante' or auth.DB.execute("SELECT 1 FROM alert_devices WHERE user_id=? AND client=? AND client!=''", (user['id'],client)).fetchone()
+        reopen=blocked_alerts.CHILD_COOLDOWN*60 if own else None
+        group=self.group(user['id'],client,service,created,reopen) if kind=='blocked' else None
         result = auth.DB.execute('INSERT INTO alerts(user_id,source,kind,client,service,created,detail,group_id,read_at) VALUES(?,?,?,?,?,?,?,?,?)', (user['id'],source,kind,client,service,created,json.dumps(detail,ensure_ascii=False),group['id'] if group else None,group['read_at'] if group else None))
         if result.rowcount:
-            for device in auth.DB.execute('SELECT id FROM alert_devices WHERE user_id=?', (user['id'],)):
+            for device in auth.DB.execute('SELECT id,client FROM alert_devices WHERE user_id=?', (user['id'],)):
+                if not self.targets(user, device['client'], {'kind':kind,'client':client}): continue
                 auth.DB.execute("INSERT OR IGNORE INTO alert_deliveries VALUES(?,?,'pending',0,?,'')", (result.lastrowid,device['id'],self.clock()))
         return result.rowcount
 
     def register(self, user, body):
         device = device_id(body.get('device'))
         sub = subscription(body.get('subscription'))
+        client = body.get('client')
+        client = client if isinstance(client, str) and (user['role']=='admin' or client in user['clients']) and len(client)<=256 else ''
         with auth.LOCK:
             old = auth.DB.execute('SELECT * FROM alert_devices WHERE id=?', (device,)).fetchone()
             if old and old['user_id'] != user['id']: raise auth.Forbidden('Este dispositivo pertenece a otra sesión; cierra sesión primero')
@@ -263,7 +287,7 @@ class Center:
             # A page load may briefly see no browser subscription; only Activar avisos, disconnect or an
             # expired-subscription response change a stored one, so Push is never dropped silently.
             stored = json.dumps(sub) if sub else old['subscription'] if old else None
-            auth.DB.execute('INSERT OR REPLACE INTO alert_devices VALUES(?,?,?,?,?)', (device,user['id'],stored,old['created'] if old else self.clock(),self.clock()))
+            auth.DB.execute('INSERT OR REPLACE INTO alert_devices(id,user_id,subscription,created,updated,client) VALUES(?,?,?,?,?,?)', (device,user['id'],stored,old['created'] if old else self.clock(),self.clock(),client or (old['client'] if old else '')))
             if sub and (not old or old['subscription']!=json.dumps(sub)):
                 auth.DB.execute("UPDATE alert_deliveries SET status='pending',attempts=0,due=?,error='' WHERE device=? AND status='failed' AND alert_id IN (SELECT id FROM alerts WHERE read_at IS NULL AND created>?)",(self.clock(),device,self.clock()-3600))
             auth.DB.commit()
@@ -346,16 +370,27 @@ class Center:
         status = 'accepted' if accepted else 'failed' if attempts>=5 else 'retry'
         auth.DB.execute('UPDATE alert_deliveries SET status=?,due=?,error=? WHERE alert_id=? AND device=?', (status,self.clock()+min(300,10*2**attempts),'' if accepted else error,identifier,device))
 
-    def payload(self, user, item):
+    def payload(self, user, item, device_client=''):
         value = self.public(item)
         title = 'Nueva solicitud de '+value['detail']['username'] if item['kind']=='request' else item['client']+' · '+item['service']
         body = item['client']+' · '+str(value['detail']['minutes'])+' minutos' if item['kind']=='request' else 'Servicio bloqueado. Pulsa para revisar y autorizar tiempo.'
+        tag = 'parental-alert-'+str(item['id'])
+        own = item['kind']=='blocked' and bool(device_client) and device_client==item['client']
+        if item['kind']=='blocked' and (user['role']=='solicitante' or own):
+            name = {'youtube':'YouTube','tiktok':'TikTok'}.get(item['service'], item['service'].capitalize())
+            title,body = 'Estás intentando usar '+name,'¿Quieres solicitar más tiempo? Pulsa para solicitar.'
+            if user['role']!='solicitante': body = '¿Quieres autorizar más tiempo? Pulsa para autorizar.'
+            tag = 'parental-ask-'+item['client']+'-'+item['service']
+        actions = []
+        if item['kind']=='request': actions = [{'action':'open','title':'Autorizar'}]
+        if item['kind']=='blocked':
+            actions = [{'action':'open','title':'Solicitar'},{'action':'local','title':'Autorizar aquí'}] if user['role']=='solicitante' else [{'action':'open','title':'Autorizar'}]
         if item['kind']=='test': title,body='Parental · Prueba desde el servidor','Este aviso se ha enviado desde Docker mediante Web Push.'
         if item['kind']=='signup': title,body='Nueva cuenta pendiente: '+value['detail']['username'],'Ha entrado con Authentik. Revísala en Usuarios y roles para activarla o rechazarla.'
-        return {'title':title,'body':body,'target':value['target'],'tag':'parental-alert-'+str(item['id']),'badge_count':self.snapshot(user)['badge']}
+        return {'title':title,'body':body,'target':value['target'],'actions':actions,'tag':tag,'badge_count':self.snapshot(user)['badge']}
 
     def test(self, user, body):
-        auth.require(user,'admin','responsable')
+        auth.require(user,'admin','responsable','solicitante')
         device=device_id(body.get('device'))
         with auth.LOCK:
             row=auth.DB.execute('SELECT * FROM alert_devices WHERE id=? AND user_id=? AND subscription IS NOT NULL',(device,user['id'])).fetchone()
@@ -381,7 +416,7 @@ class Center:
         # Send outside the shared database/AdGuard locks. Never log endpoint, keys or response bodies.
         for _ in range(20):
             with auth.LOCK:
-                jobs = auth.DB.execute("SELECT j.*,d.user_id,d.subscription FROM alert_deliveries j JOIN alert_devices d ON d.id=j.device WHERE d.subscription IS NOT NULL AND j.status IN ('pending','retry','sending') AND j.due<=? ORDER BY j.alert_id LIMIT 50", (self.clock(),)).fetchall()
+                jobs = auth.DB.execute("SELECT j.*,d.user_id,d.subscription,d.client AS device_client FROM alert_deliveries j JOIN alert_devices d ON d.id=j.device WHERE d.subscription IS NOT NULL AND j.status IN ('pending','retry','sending') AND j.due<=? ORDER BY j.alert_id LIMIT 50", (self.clock(),)).fetchall()
                 job = None
                 for candidate in jobs:
                     item = auth.DB.execute('SELECT * FROM alerts WHERE id=?', (candidate['alert_id'],)).fetchone()
@@ -393,7 +428,7 @@ class Center:
                 if not job: auth.DB.commit();return
                 attempts = job['attempts']+1
                 auth.DB.execute("UPDATE alert_deliveries SET status='sending',attempts=?,due=? WHERE alert_id=? AND device=?", (attempts,self.clock()+60,job['alert_id'],job['device']))
-                payload = self.payload(user,item);auth.DB.commit()
+                payload = self.payload(user,item,job['device_client']);auth.DB.commit()
             accepted, code, error_code = False, None, ''
             try: self.sender(json.loads(job['subscription']),payload);accepted=True
             except Exception as error:

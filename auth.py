@@ -28,6 +28,10 @@ def init(folder):
         DB.execute("ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT ''")
     if 'email' not in user_columns:  # Optional; lets a first Authentik login find its account (#97).
         DB.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+    if 'pin' not in user_columns:  # Short code to authorise on a child's device; stored hashed.
+        DB.execute("ALTER TABLE users ADD COLUMN pin TEXT NOT NULL DEFAULT ''")
+        DB.execute('ALTER TABLE users ADD COLUMN pin_fails INTEGER NOT NULL DEFAULT 0')
+        DB.execute('ALTER TABLE users ADD COLUMN pin_until REAL NOT NULL DEFAULT 0')
     session_columns={row['name'] for row in DB.execute('PRAGMA table_info(sessions)')}
     for name in ('auth_provider','auth_issuer','auth_subject'):
         if name not in session_columns: DB.execute('ALTER TABLE sessions ADD COLUMN '+name+" TEXT NOT NULL DEFAULT ''")
@@ -54,6 +58,7 @@ def verify(password,stored):
 def public(row):
     d=dict(row)
     d.pop('password',None)
+    d['has_pin']=bool(d.pop('pin',''));d.pop('pin_fails',None);d.pop('pin_until',None)
     d['clients']=json.loads(d['clients']);d['edit_policy']=bool(d['edit_policy']);d['active']=bool(d['active'])
     return d
 
@@ -176,6 +181,55 @@ def reauthenticate(actor,password,ip):
     token,_,user=login(actor['username'],password,ip)
     logout(token)
     if user['id']!=actor['id']: raise Forbidden('La sesión ha cambiado')
+
+
+PIN_ROUND=5  # fallos antes de una pausa de 15 minutos
+PIN_LIMIT=10  # fallos seguidos que anulan «Autorizar aquí» en esa cuenta hasta que un adulto guarde su PIN
+
+
+def pin_owners():
+    with LOCK: return DB.execute("SELECT * FROM users WHERE active=1 AND pin!='' AND role IN ('admin','responsable')").fetchall()
+
+
+def set_pin(actor,pin,password,ip):
+    """An empty pin removes it. The password stops a child with an unlocked parent session from choosing one.
+    The PIN alone says who authorises, so two adults can never share one."""
+    require(actor,'admin','responsable')
+    if not isinstance(pin,str) or (pin and not re.fullmatch(r'[0-9]{4,8}',pin)): raise ValueError('El PIN debe tener entre 4 y 8 cifras')
+    if pin and (len(set(pin))==1 or pin in '0123456789' or pin in '9876543210'): raise ValueError('Elige un PIN menos fácil de adivinar')
+    with LOCK: has_password=bool(DB.execute('SELECT password FROM users WHERE id=?',(actor['id'],)).fetchone()['password'])
+    if has_password: reauthenticate(actor,password if isinstance(password,str) else '',ip)  # Authentik-only accounts have none.
+    with LOCK:
+        stored=''
+        if pin:
+            # Includes deactivated adults: they may be enabled again with their PIN.
+            others=DB.execute("SELECT pin FROM users WHERE pin!='' AND id!=?",(actor['id'],)).fetchall()
+            if any(verify(pin,row['pin']) for row in others): raise ValueError('Ese PIN está cogido. Elige otro')
+            salt=secrets.token_hex(16)
+            stored=salt+':'+hashlib.scrypt(pin.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
+        DB.execute('UPDATE users SET pin=? WHERE id=?',(stored,actor['id']))
+        DB.execute('UPDATE users SET pin_fails=0,pin_until=0');DB.commit()
+        audit(actor,'pin_saved' if pin else 'pin_removed',{})
+    return {'ok':True,'has_pin':bool(pin)}
+
+
+def check_pin(requester,pin,client):
+    """Return the adult who owns the PIN. Failures are counted on the account typing it."""
+    with LOCK:
+        row=DB.execute('SELECT pin_fails,pin_until FROM users WHERE id=?',(requester['id'],)).fetchone()
+        if row['pin_fails']>=PIN_LIMIT: raise Forbidden('Autorizar aquí está bloqueado. Un adulto debe volver a guardar su PIN en Mi perfil')
+        if row['pin_until']>time.time(): raise Forbidden('Demasiados intentos. Espera 15 minutos')
+        owners=pin_owners()
+        if not owners: raise Forbidden('Ningún adulto tiene PIN todavía. Se configura en Ajustes, Mi perfil')
+        usable=isinstance(pin,str) and re.fullmatch(r'[0-9]{4,8}',pin)
+        adult=next((public(o) for o in owners if usable and verify(pin,o['pin'])),None)
+        if not adult or (adult['role']!='admin' and client not in adult['clients']):
+            fails=row['pin_fails']+1
+            DB.execute('UPDATE users SET pin_fails=?,pin_until=? WHERE id=?',(fails,time.time()+900 if fails%PIN_ROUND==0 else 0,requester['id']));DB.commit()
+            audit(requester,'pin_failed',{'fails':fails,'client':client})
+            raise Forbidden('PIN incorrecto')
+        DB.execute('UPDATE users SET pin_fails=0,pin_until=0 WHERE id=?',(requester['id'],));DB.commit()
+        return adult
 
 
 def session(token):

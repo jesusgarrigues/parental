@@ -239,6 +239,9 @@ function focusNotificationRequest(root){
 }
 async function navigateNotification(value){
  const target=window.ParentalTargets.normalize(value);if(!target||!token)return;
+ // A locked session keeps the destination and opens it after Face ID.
+ if(lockedNow){pendingNotificationTarget=target;return;}
+ try{const session=await request('me');if(session.locked){pendingNotificationTarget=target;lockScreen(session.user);return;}}catch{}
  if(target.kind==='users'){if(me?.role==='admin'&&go('users'))window.ParentalAlertCenter?.readTarget(target);return;}
  if(target.kind==='request'){if(go('requests')){notificationNavSerial++;notificationRequestId=target.id;window.ParentalAlertCenter?.readTarget(target);}return;}
  if(!go('clients'))return;const account=me?.id,serial=++notificationNavSerial;
@@ -309,7 +312,7 @@ async function renderUsers(){const serial=++usersRenderSerial;try{const [d,devic
 async function renderAudit(){try{const d=await request('audit');if(page!=='audit')return;for(const e of d.entries){const card=section((e.username||'Sistema')+' · '+e.action);card.append(el('p',new Date(e.time*1000).toLocaleString()),el('pre',e.detail));$('main').append(card)}}catch(e){msg(e.message)}}
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 window.ParentalUI?.init({navigate:go,signout,request,blockedAlerts:(root,account)=>window.ParentalBlockedAlerts.settings(root,{user:account,request,categories:serviceCategories,category:serviceCategory,icon:serviceIcon,draft:()=>{settingsDrafts.add('alerts');dirty=true},clean:()=>{settingsDrafts.delete('alerts');if(page==='settings')dirty=settingsDrafts.size>0},saved:()=>{lastId=state?.notification_cursor??state?.events[0]?.id??0}}),settingsStart:()=>{if(!dirty)settingsDrafts.clear()},identityDraft:()=>{settingsDrafts.add('authentik');dirty=true},identityClean:()=>{settingsDrafts.delete('authentik');if(page==='settings')dirty=settingsDrafts.size>0},identityLeave:()=>!dirty||confirm('Hay cambios sin guardar. ¿Quieres salir para vincular Authentik?'),avatarDraft:()=>{settingsDrafts.add('avatar');dirty=true},saveAvatar:async(avatar,form)=>{if(busy)throw Error('Hay otra operación en curso. Espera a que termine.');const id=me.id;busy=true;try{const saved=await request('me/avatar',{avatar});if(me?.id!==id)throw Error('La sesión ha cambiado. Vuelve a abrir tu perfil.');me={...me,...saved.user};if(page==='settings'&&form.isConnected){settingsDrafts.delete('avatar');dirty=settingsDrafts.size>0;}}finally{busy=false;}}});
-window.ParentalAlertCenter?.init({account:()=>token?me:null,request,name:serviceName,navigate:navigateNotification});
+window.ParentalAlertCenter?.init({account:()=>token?me:null,device:thisDevice,request,name:serviceName,navigate:navigateNotification});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
 navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='parental:alerts-updated')window.ParentalAlertCenter?.poll();if(event.data?.type==='parental:navigate'){const target=window.ParentalTargets.normalize(event.data.target);if(target){if(token)navigateNotification(target);else pendingNotificationTarget=target;}else if(token&&['clients','requests'].includes(event.data.view))go(event.data.view)}});
 let pendingCountRefresh=false;

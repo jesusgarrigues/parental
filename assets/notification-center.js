@@ -1,6 +1,6 @@
 /* Polling is independent of screen rendering and unsaved forms. */
 (() => {
-  let callbacks={},current=null,device=null,registered=false,push=false,running=false,items=[],groups=null,unread=0,diagnostic=null,lastError='';
+  let callbacks={},current=null,device=null,registered=false,push=false,running=false,linked='',items=[],groups=null,unread=0,diagnostic=null,lastError='';
   const identifiers=new Map();
   const make=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};
   function id(account){if(identifiers.has(account.id))return identifiers.get(account.id);const key='parental-alert-device-'+account.id;let value;try{value=localStorage.getItem(key);}catch{}
@@ -33,15 +33,18 @@
     try{
       if(current!==account.id){current=account.id;device=id(account);registered=false;push=false;items=[];groups=null;lastError='';}
       const own=current;
+      const mine=callbacks.device?.()||'';if(linked!==mine){linked=mine;registered=false;}
       if(!registered){const reg=await registration(),sub=await reg?.pushManager?.getSubscription?.();if(callbacks.account?.()?.id!==own)return;
-        const saved=await callbacks.request('me/alerts/device',{device,subscription:sub?.toJSON()||null});if(callbacks.account?.()?.id!==own)return;registered=true;push=saved.push;}
+        const saved=await callbacks.request('me/alerts/device',{device,client:mine,subscription:sub?.toJSON()||null});if(callbacks.account?.()?.id!==own)return;registered=true;push=saved.push;}
       const data=await callbacks.request('me/alerts?device='+encodeURIComponent(device));if(callbacks.account?.()?.id!==own)return;
       items=data.items||[];groups=data.groups||null;unread=data.unread||0;diagnostic=data.diagnostic;push=!!diagnostic?.push;lastError='';window.ParentalUI?.setRequests(data.requests||[],account);window.ParentalUI?.setAlerts(unread,account);renderStatus();renderLists();
       if(!push&&window.ParentalNotifications?.state().enabled)for(const item of data.deliveries||[]){
         if(callbacks.account?.()?.id!==own)return;const claim=await callbacks.request('me/alerts/result',{device,id:item.id,status:'claim'});if(!claim.claimed)continue;
-        const title=item.kind==='request'?'Nueva solicitud de '+item.detail.username:item.client+' · '+callbacks.name(item.service);
-        const body=item.kind==='request'?item.client+' · '+item.detail.minutes+' minutos':'Consulta bloqueada. Pulsa para revisar y autorizar tiempo.';
-        const accepted=await window.ParentalNotifications.notify(title,{body,tag:'parental-alert-'+item.id,target:item.target});if(callbacks.account?.()?.id!==own)return;
+        const asking=account.role==='solicitante'&&item.kind==='blocked';
+        const title=asking?'Estás intentando usar '+callbacks.name(item.service):item.kind==='request'?'Nueva solicitud de '+item.detail.username:item.client+' · '+callbacks.name(item.service);
+        const body=asking?'¿Quieres solicitar más tiempo? Pulsa para solicitar.':item.kind==='request'?item.client+' · '+item.detail.minutes+' minutos':'Consulta bloqueada. Pulsa para revisar y autorizar tiempo.';
+        const accepted=await window.ParentalNotifications.notify(title,{body,tag:'parental-alert-'+item.id,target:item.target,
+          actions:asking?[{action:'open',title:'Solicitar'},{action:'local',title:'Autorizar aquí'}]:[{action:'open',title:'Autorizar'}]});if(callbacks.account?.()?.id!==own)return;
         await callbacks.request('me/alerts/result',{device,id:item.id,status:accepted?'accepted':'failed'});
       }
     }catch(error){if(error.status===401){items=[];groups=null;unread=0;registered=false;push=false;diagnostic=null;window.ParentalUI?.setRequests([],null);window.ParentalUI?.setAlerts(0,null);renderLists();}lastError='No se pudo comprobar o entregar los avisos: '+error.message;renderStatus();}finally{running=false;}}
@@ -51,7 +54,7 @@
     if(sub&&diagnostic?.last_delivery?.error==='push_subscription_expired'){await sub.unsubscribe();sub=null;}
     if(sub&&sub.options?.applicationServerKey){const old=new Uint8Array(sub.options.applicationServerKey);if(old.length!==bytes.length||old.some((v,i)=>v!==bytes[i])){await sub.unsubscribe();sub=null;}}
     if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});if(callbacks.account?.()?.id!==account.id){await sub.unsubscribe();throw Error('La sesión ha cambiado; vuelve a activar los avisos');}
-    const saved=await callbacks.request('me/alerts/device',{device,subscription:sub.toJSON()});current=account.id;registered=true;push=saved.push;lastError='';renderStatus();return true;}
+    const saved=await callbacks.request('me/alerts/device',{device,client:callbacks.device?.()||'',subscription:sub.toJSON()});current=account.id;registered=true;push=saved.push;lastError='';renderStatus();return true;}
   async function disconnect(){const account=callbacks.account?.();if(account)await callbacks.request('me/alerts/disconnect',{device:id(account)});try{const reg=await registration(),sub=await reg?.pushManager?.getSubscription?.();if(sub)await sub.unsubscribe();}catch{/* The server has already revoked delivery; browser cleanup must not block logout. */}current=null;registered=false;push=false;items=[];groups=null;unread=0;diagnostic=null;window.ParentalUI?.setAlerts(0,null);renderLists();}
   async function read(identifier){await callbacks.request('me/alerts/read',{id:identifier});await poll();}
   async function readTarget(target){if(target?.alert_id)try{await read(target.alert_id);}catch(error){lastError='No se pudo marcar el aviso leído: '+error.message;renderStatus();}}

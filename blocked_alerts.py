@@ -4,6 +4,8 @@ import auth
 
 PROTECTIONS = ('@filtering', '@parental', '@safebrowsing', '@safesearch')
 MODES = ('all', 'selected', 'none')
+# Solicitantes: minutes between two prompts for the same device and service; they do not configure their alerts.
+CHILD_COOLDOWN = 15
 
 
 
@@ -12,6 +14,8 @@ def defaults():
 
 
 def preferences(user, allowed=None):
+    if user['role'] == 'solicitante':
+        return {'preferences': dict(defaults(), cooldown_minutes=CHILD_COOLDOWN), 'updated': 0}
     with auth.LOCK:
         row = auth.DB.execute('SELECT config,updated FROM notification_preferences WHERE user_id=?', (user['id'],)).fetchone()
     config = json.loads(row['config']) if row else defaults()
@@ -66,7 +70,7 @@ def eligible(user, events, config, now=None):
 
 def evaluate(user, events, config, now=None):
     """Pure feed suitable for web and future external channels. No delivery claims."""
-    if user['role'] not in ('admin', 'responsable'):
+    if user['role'] not in ('admin', 'responsable', 'solicitante'):
         return [], {'role':len(events)}
     now = time.time() if now is None else now
     preference = config['preferences']

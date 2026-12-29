@@ -66,7 +66,7 @@
     const previous=document.activeElement;close.previous=previous;
     const backdrop=make('div','','adguard-modal-backdrop authorization-backdrop');backdrop.id='blocked-authorization';
     const modal=make('section','','adguard-modal authorization-modal');modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','blocked-authorization-title');
-    const title=make('h2','Permitir '+options.name(target.service));title.id='blocked-authorization-title';
+    const title=make('h2',(options.user.role==='solicitante'?'Solicitar ':'Permitir ')+options.name(target.service));title.id='blocked-authorization-title';
     const head=make('div','','row authorization-heading'),identity=make('div','','authorization-identity');identity.append(options.icon(target.service),title);const dismiss=action('Cerrar',()=>close(),'ghost');head.append(identity,dismiss);
     modal.append(head,make('p',target.client,'authorization-client'));
     const event=options.state.events.find(e=>e.client===target.client&&e.service===target.service&&e.kind==='blocked');
@@ -86,7 +86,7 @@
       for(const value of [5,10,15,20,30,60,120].filter(m=>options.user.role!=='responsable'||m<=options.user.max_minutes)){const option=make('option',value+' minutos');option.value=value;option.selected=value===20;minutes.append(option);}
       modal.append(label,minutes);
       let reason=null;if(mayRequest){const reasonLabel=make('label','Motivo (opcional)');reason=make('textarea');reason.id='authorization-reason';reason.maxLength=1000;reasonLabel.htmlFor=reason.id;modal.append(reasonLabel,reason);}
-      const submit=action(mayGrant?'Autorizar tiempo':'Solicitar aprobación',async()=>{
+      const submit=action(mayGrant?'Autorizar tiempo':'Solicitar',async()=>{
         const selected=Number(minutes.value);if(!selected)return;
         backdrop.dataset.pending='true';for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=true;feedback.textContent=mayGrant?'Aplicando permiso…':'Enviando solicitud…';
         try{const body={client:target.client,service:target.service,minutes:selected};if(reason)body.reason=reason.value;if(mayGrant)body.from_blocked_event=true;
@@ -96,6 +96,23 @@
         }catch(error){feedback.textContent='No se pudo completar: '+error.message;submit.disabled=false;minutes.disabled=false;if(reason)reason.disabled=false;}
         finally{backdrop.dataset.pending='false';dismiss.disabled=false;}
       },'primary');submit.id='authorization-submit';if(!minutes.options.length){submit.disabled=true;feedback.textContent='Tu límite de aprobación no permite estas duraciones.';}modal.append(submit);
+      if(mayRequest){
+        const here=make('div','','authorization-local');here.id='authorization-local';
+        const pinLabel=make('label','PIN'),pin=make('input');
+        pin.id='authorization-pin';pin.type='password';pin.inputMode='numeric';pin.maxLength=8;pin.autocomplete='off';pinLabel.htmlFor=pin.id;
+        const open=action('Autorizar aquí',()=>{here.hidden=false;open.hidden=true;pin.focus();},'ghost');open.id='authorization-local-open';
+        const confirm=action('Autorizar tiempo',async()=>{
+          if(!pin.value){feedback.textContent='Escribe tu PIN.';return;}
+          const selected=Number(minutes.value);
+          backdrop.dataset.pending='true';for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=true;feedback.textContent='Aplicando permiso…';
+          try{await options.request('permit/local',{client:target.client,service:target.service,minutes:selected,pin:pin.value});
+            feedback.textContent='Permiso concedido: '+selected+' minutos.';here.hidden=true;submit.hidden=true;minutes.disabled=true;if(reason)reason.disabled=true;
+            await options.refresh();
+          }catch(error){feedback.textContent='No se pudo autorizar: '+error.message;for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=false;}
+          finally{pin.value='';backdrop.dataset.pending='false';dismiss.disabled=false;}
+        },'primary');confirm.id='authorization-local-submit';
+        here.append(pinLabel,pin,confirm);here.hidden=!target.local;open.hidden=!!target.local;modal.append(open,here);
+      }
     }
     modal.append(feedback);backdrop.append(modal);backdrop.onclick=e=>{if(e.target===backdrop)close();};backdrop.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const nodes=[...modal.querySelectorAll('button,input,select,textarea')].filter(n=>!n.disabled&&n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(first&&e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(last&&!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};document.body.append(backdrop);dismiss.focus();
   }
