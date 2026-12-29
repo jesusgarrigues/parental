@@ -27,11 +27,11 @@
     if(!state().enabled)return false;
     const target=window.ParentalTargets?.normalize(options.target);
     const destination=target?window.ParentalTargets.url(target):options.url==='/?view=requests'?'/?view=requests':'/';
-    const config={body:options.body||'',icon:'/icon-192.png',badge:'/icon-192.png',tag:options.tag,data:{url:destination,target}};
+    const config={body:options.body||'',icon:'/icon-192.png',badge:'/icon-192.png',tag:options.tag,data:{url:destination,target},actions:options.actions||[]};
     try{
       const reg=await registration();
       if(reg?.active&&typeof reg.showNotification==='function')await bounded(reg.showNotification(title,config));
-      else if(!ios())new window.Notification(title,config);
+      else if(!ios())new window.Notification(title,{...config,actions:undefined});
       else throw Error('No se ha podido entregar el aviso. Cierra y abre Parental desde su icono; después pulsa «Probar aviso».');
       return true;
     }catch(error){return result('No se pudo mostrar el aviso: '+(error.message||'Error del navegador'),true);}

@@ -23,6 +23,12 @@ Preparación en cada iPad:
 
 Los padres siguen recibiendo sus avisos igual; en su propio móvil, si es él el bloqueado, el aviso ofrece autorizar el tiempo directamente (con la sesión bloqueada, primero pide Face ID). El niño no configura los suyos: se avisa de todos los servicios bloqueados, como mucho cada 15 minutos por servicio, y no mientras tenga una solicitud pendiente de ese servicio. No avisa de protecciones generales (filtrado DNS, control parental, navegación y búsqueda seguras). Lo que se detecta es una consulta DNS: una app en segundo plano puede provocar el aviso, y puede tardar unos segundos.
 
+## Botones del aviso y «Autorizar aquí»
+
+En Chrome y Edge (Android y ordenador) el aviso lleva botones: **Solicitar** y **Autorizar aquí** para el niño, **Autorizar** para el adulto. iPhone, iPad y Safari en Mac no muestran botones en avisos web: al tocar el aviso se abre el diálogo con las mismas opciones.
+
+**Autorizar aquí** permite a un responsable o administrador conceder el tiempo en el propio dispositivo del niño escribiendo su usuario y contraseña. No deja su sesión abierta, respeta su límite de minutos, se anota en Registro y da por aprobada la solicitud pendiente. Cinco fallos bloquean esta vía durante 15 minutos sin afectar al inicio de sesión normal. Escribe la contraseña sin que te miren y no dejes que el dispositivo la guarde. Las cuentas sin contraseña (solo Authentik) no pueden usarla.
+
 ## Desde un aviso
 
 Una notificación de bloqueo abre un diálogo específico, por ejemplo **Permitir YouTube → Televisiones**, con la consulta, fecha y selección de minutos. Un responsable confirma dentro de sus límites; un solicitante solo envía una solicitud; un observador consulta. El enlace nunca concede acceso por sí mismo ni crea solicitudes a partir de actividad en segundo plano.

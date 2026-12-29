@@ -96,6 +96,24 @@
         }catch(error){feedback.textContent='No se pudo completar: '+error.message;submit.disabled=false;minutes.disabled=false;if(reason)reason.disabled=false;}
         finally{backdrop.dataset.pending='false';dismiss.disabled=false;}
       },'primary');submit.id='authorization-submit';if(!minutes.options.length){submit.disabled=true;feedback.textContent='Tu límite de aprobación no permite estas duraciones.';}modal.append(submit);
+      if(mayRequest){
+        const here=make('div','','authorization-local');here.id='authorization-local';
+        const userLabel=make('label','Usuario del padre o la madre'),name=make('input'),passLabel=make('label','Contraseña'),password=make('input');
+        name.id='authorization-parent';name.autocomplete='off';name.autocapitalize='none';userLabel.htmlFor=name.id;
+        password.id='authorization-password';password.type='password';password.autocomplete='off';passLabel.htmlFor=password.id;
+        const open=action('Autorizar aquí',()=>{here.hidden=false;open.hidden=true;name.focus();},'ghost');open.id='authorization-local-open';
+        const confirm=action('Autorizar tiempo',async()=>{
+          if(!name.value.trim()||!password.value){feedback.textContent='Escribe el usuario y la contraseña.';return;}
+          const selected=Number(minutes.value);
+          backdrop.dataset.pending='true';for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=true;feedback.textContent='Aplicando permiso…';
+          try{await options.request('permit/local',{client:target.client,service:target.service,minutes:selected,username:name.value.trim(),password:password.value});
+            feedback.textContent='Permiso concedido: '+selected+' minutos.';here.hidden=true;submit.hidden=true;minutes.disabled=true;if(reason)reason.disabled=true;
+            await options.refresh();
+          }catch(error){feedback.textContent='No se pudo autorizar: '+error.message;for(const input of modal.querySelectorAll('input,select,textarea,button'))input.disabled=false;}
+          finally{password.value='';backdrop.dataset.pending='false';dismiss.disabled=false;}
+        },'primary');confirm.id='authorization-local-submit';
+        here.append(userLabel,name,passLabel,password,confirm);here.hidden=!target.local;open.hidden=!!target.local;modal.append(open,here);
+      }
     }
     modal.append(feedback);backdrop.append(modal);backdrop.onclick=e=>{if(e.target===backdrop)close();};backdrop.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const nodes=[...modal.querySelectorAll('button,input,select,textarea')].filter(n=>!n.disabled&&n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(first&&e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(last&&!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};document.body.append(backdrop);dismiss.focus();
   }

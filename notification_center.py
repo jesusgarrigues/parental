@@ -381,9 +381,13 @@ class Center:
             title,body = 'Estás intentando usar '+name,'¿Quieres solicitar más tiempo? Pulsa para solicitar.'
             if user['role']!='solicitante': body = '¿Quieres autorizar más tiempo? Pulsa para autorizar.'
             tag = 'parental-ask-'+item['client']+'-'+item['service']
+        actions = []
+        if item['kind']=='request': actions = [{'action':'open','title':'Autorizar'}]
+        if item['kind']=='blocked':
+            actions = [{'action':'open','title':'Solicitar'},{'action':'local','title':'Autorizar aquí'}] if user['role']=='solicitante' else [{'action':'open','title':'Autorizar'}]
         if item['kind']=='test': title,body='Parental · Prueba desde el servidor','Este aviso se ha enviado desde Docker mediante Web Push.'
         if item['kind']=='signup': title,body='Nueva cuenta pendiente: '+value['detail']['username'],'Ha entrado con Authentik. Revísala en Usuarios y roles para activarla o rechazarla.'
-        return {'title':title,'body':body,'target':value['target'],'tag':tag,'badge_count':self.snapshot(user)['badge']}
+        return {'title':title,'body':body,'target':value['target'],'actions':actions,'tag':tag,'badge_count':self.snapshot(user)['badge']}
 
     def test(self, user, body):
         auth.require(user,'admin','responsable','solicitante')

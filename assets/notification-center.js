@@ -43,7 +43,8 @@
         const asking=account.role==='solicitante'&&item.kind==='blocked';
         const title=asking?'Estás intentando usar '+callbacks.name(item.service):item.kind==='request'?'Nueva solicitud de '+item.detail.username:item.client+' · '+callbacks.name(item.service);
         const body=asking?'¿Quieres solicitar más tiempo? Pulsa para solicitar.':item.kind==='request'?item.client+' · '+item.detail.minutes+' minutos':'Consulta bloqueada. Pulsa para revisar y autorizar tiempo.';
-        const accepted=await window.ParentalNotifications.notify(title,{body,tag:'parental-alert-'+item.id,target:item.target});if(callbacks.account?.()?.id!==own)return;
+        const accepted=await window.ParentalNotifications.notify(title,{body,tag:'parental-alert-'+item.id,target:item.target,
+          actions:asking?[{action:'open',title:'Solicitar'},{action:'local',title:'Autorizar aquí'}]:[{action:'open',title:'Autorizar'}]});if(callbacks.account?.()?.id!==own)return;
         await callbacks.request('me/alerts/result',{device,id:item.id,status:accepted?'accepted':'failed'});
       }
     }catch(error){if(error.status===401){items=[];groups=null;unread=0;registered=false;push=false;diagnostic=null;window.ParentalUI?.setRequests([],null);window.ParentalUI?.setAlerts(0,null);renderLists();}lastError='No se pudo comprobar o entregar los avisos: '+error.message;renderStatus();}finally{running=false;}}

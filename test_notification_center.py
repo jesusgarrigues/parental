@@ -285,6 +285,13 @@ class ChildPromptTests(CenterFixture):
         self.block(1,'TV')
         self.assertEqual([(p['title'],p['body']) for p in self.sent],[('Estás intentando usar YouTube','¿Quieres autorizar más tiempo? Pulsa para autorizar.')])
 
+    def test_buttons_depend_on_who_is_blocked(self):
+        self.block(1)
+        self.assertEqual([a['title'] for a in self.sent[0]['actions']],['Solicitar','Autorizar aquí'])
+        self.center.register(self.admin,{'device':self.device,'subscription':self.sub('https://web.push.apple.com/adult')})
+        self.sent.clear();self.block(2,service='tiktok')
+        self.assertEqual({tuple(a['title'] for a in p['actions']) for p in self.sent},{('Autorizar',),('Solicitar','Autorizar aquí')})
+
     def test_pending_request_silences_prompt_and_is_not_echoed_to_the_child(self):
         auth.DB.execute("INSERT INTO requests(user_id,client,service,minutes,status,created) VALUES(?,'iPad','youtube',20,'pending',?)",(self.child['id'],self.now+5));auth.DB.commit()
         self.block(1)

@@ -327,6 +327,17 @@ const calls=[];let adguardDown=false,clientFailure=null,readFailures=0,saveDelay
  assert.equal(calls.filter(c=>c.path==='permit').length,previousPermits+1);assert.deepEqual(calls.filter(c=>c.path==='permit').at(-1).body,{client:'iMac de Martín',service:'youtube',minutes:15,from_blocked_event:true});
  await page.screenshot({path:shots+'/movil-autorizacion-youtube.png'});await page.screenshot({path:shots+'/parental-aviso-destino-servicio.png'});
  await page.locator('#blocked-authorization').getByRole('button',{name:'Cerrar',exact:true}).click();
+ // Child device: ask a parent remotely, or let them type their password here.
+ assert.equal(await page.evaluate(()=>window.ParentalTargets.fromURL(window.ParentalTargets.url({kind:'client',client:'iMac de Martín',service:'youtube',local:true})).local),true);
+ state.leases=state.leases.filter(l=>l.service!=='youtube');
+ await page.evaluate(()=>{window.ParentalBlockedAlerts.authorize({kind:'client',client:'iMac de Martín',service:'youtube',local:true},{state:{...state,leases:[]},user:{...me,role:'solicitante'},name:serviceName,icon:serviceIcon,request,refresh:async()=>{}});});
+ assert.equal(await page.locator('#authorization-submit').innerText(),'Solicitar');
+ await page.locator('#authorization-parent').fill('padre');await page.locator('#authorization-password').fill('clave-de-prueba-1234');
+ await page.screenshot({path:shots+'/ipad-autorizar-aqui.png'});
+ await page.locator('#authorization-local-submit').click();await page.waitForFunction(()=>document.querySelector('#authorization-feedback').textContent.includes('Permiso concedido'));
+ assert.deepEqual(calls.filter(c=>c.path==='permit/local').at(-1).body,{client:'iMac de Martín',service:'youtube',minutes:20,username:'padre',password:'clave-de-prueba-1234'});
+ assert.equal(await page.locator('#authorization-password').inputValue(),'');
+ await page.locator('#blocked-authorization').getByRole('button',{name:'Cerrar',exact:true}).click();
  await page.evaluate(()=>go('settings'));await page.locator('#alert-default-mode').waitFor();
  await page.locator('#alert-default-mode').selectOption('selected');await page.locator('.alert-defaults input[type=search]').fill('YouTube');
  await page.locator('.alert-defaults [data-alert-service="youtube"]').check();

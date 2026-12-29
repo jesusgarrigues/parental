@@ -1085,6 +1085,29 @@ def scoped_state(user):
     return data
 
 
+def permit_local(user, body, ip):
+    """A parent authorises on the child's device with their own password; no parent session stays behind."""
+    auth.require(user, 'solicitante')
+    client, service, minutes = body.get('client'), body.get('service'), body.get('minutes')
+    if not isinstance(client, str) or client.startswith('nintendo:') or not isinstance(service, str):
+        raise ValueError('Solicitud de autorización inválida')
+    auth.scoped(user, client)
+    # Separate attempt counter: guessing here must not lock the parent out of their own sign-in.
+    token, _, parent = auth.login(body.get('username'), body.get('password'), 'local:' + ip)
+    auth.logout(token)
+    auth.grant(parent, client, minutes)
+    permit(client, service, minutes, True, granted_by=parent['username'])
+    with auth.LOCK:
+        auth.DB.execute(
+            "UPDATE requests SET status='approved',reviewer=?,reviewed=? WHERE client=? AND service=? AND status='pending'",
+            (parent['id'], time.time(), client, service),
+        )
+        auth.DB.commit()
+        detail = {'client': client, 'service': service, 'minutes': minutes, 'on_account': user['username']}
+        auth.audit(parent, 'permit_local', detail)
+    return {'ok': True, 'granted_by': parent['username']}
+
+
 def nintendo_state(user, force=False):
     data = dict(NINTENDO.devices(force=force))
     data['devices'] = [d for d in data.get('devices', []) if user['role'] == 'admin' or d['key'] in user['clients']]
@@ -1714,6 +1737,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/request/withdraw':
                 auth.withdraw(user, body['id'])
                 return self.respond(200, {'ok': True})
+            if self.path == '/api/permit/local':
+                with LOCK:
+                    return self.respond(200, permit_local(user, body, self.client_address[0]))
             if self.path == '/api/permit':
                 auth.grant(user, body['client'], body['minutes'])
                 auth.bedtime_option(body, body['client'])

@@ -95,6 +95,17 @@ try:
     parent.call('request/review',{'id':rid,'decision':'approve','minutes':15})
     granted=child.call('state');assert len(granted['leases'])==1;assert granted['requests'][0]['status']=='approved'
     assert granted['leases'][0]['granted_by']=='parent' and granted['requests'][0]['reviewer_name']=='parent'
+    # A parent authorises on the child's device with their own password, without leaving a session there.
+    local={'client':'iMac de Emma','service':'tiktok','minutes':15,'username':'parent','password':'parent-password-1234'}
+    child.call('request',{'client':'iMac de Emma','service':'tiktok','minutes':20})
+    child.call('permit/local',dict(local,password='wrong-password-1234'),403)
+    child.call('permit/local',dict(local,username='observer',password='observer-password-1234'),403)
+    child.call('permit/local',dict(local,client='iMac de Martín'),403)
+    child.call('permit/local',dict(local,minutes=61),400)
+    parent.call('permit/local',local,403)
+    assert child.call('permit/local',local)=={'ok':True,'granted_by':'parent'}
+    after=child.call('state');assert [l['granted_by'] for l in after['leases'] if l['service']=='tiktok']==['parent']
+    assert after['requests'][0]['status']=='approved' and child.call('me')['user']['username']=='emma'
     observer=Client();observer.call('auth/login',{'username':'observer','password':'observer-password-1234'})
     observer.call('cancel',{'client':'iMac de Emma','service':'youtube'},403)
     parent.call('client',{'client':'iMac de Emma','patch':{'parental_enabled':False}},403)
